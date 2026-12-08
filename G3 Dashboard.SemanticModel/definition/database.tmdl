@@ -1,0 +1,5 @@
+database 'G3 Dashboard'
+	id: 37c4384c-1d99-5a12-af37-4b50a49cfcbb
+	compatibilityLevel: 1702
+	compatibilityMode: powerBI
+	language: 1033

@@ -1,0 +1,68 @@
+/// Functional Area to Account. Every spending row joins here to find its account.
+table Accounts
+	lineageTag: 09b62cde-74c6-5b06-9dbc-0534e7aa141a
+
+	/// Functional Area as it appears in the export.
+	column 'Functional Area'
+		dataType: string
+		lineageTag: 3b41e68b-09da-52a6-bbd0-fd9a8e56314d
+		summarizeBy: none
+		sourceColumn: Functional Area
+
+	/// Normalised join key.
+	column 'FA Key'
+		dataType: string
+		isHidden
+		lineageTag: 294d29ce-bef5-571e-9212-9bfd0d25bfbb
+		summarizeBy: none
+		sourceColumn: FA Key
+
+	column Account
+		dataType: string
+		lineageTag: 30ab389d-664e-5387-a9bf-5d0effbc0f50
+		summarizeBy: none
+		sourceColumn: Account
+
+	column 'Account Key'
+		dataType: string
+		isHidden
+		lineageTag: ddf5da59-9182-5373-bb0d-69597dcc8d64
+		summarizeBy: none
+		sourceColumn: Account Key
+
+	/// First five digits of the Functional Area, when they are digits.
+	column 'Pay Group'
+		dataType: string
+		lineageTag: 2adc8f4f-4fbf-5faa-9f56-07ec863fc50c
+		summarizeBy: none
+		sourceColumn: Pay Group
+
+	partition Accounts = m
+		mode: import
+		source =
+				let
+				    KeyTable = fnTable("acctkey"),
+				    KeyFA = fnPick(KeyTable, {"functionalarea", "functionalareafarea", "farea", "fa"}),
+				    KeyAcct = fnPick(KeyTable, {"account", "accountname", "acctname", "acct"}),
+				    FromKey = Table.FromColumns({KeyFA, KeyAcct}, {"Functional Area", "Account"}),
+
+				    FundTable = fnTable("fundkey"),
+				    FundFA = fnPick(FundTable, {"functionalarea", "functionalareafarea", "farea", "fa"}),
+				    FundAcct = fnPick(FundTable, {"account", "accountname", "acctname", "acct"}),
+				    FromFund = Table.FromColumns({FundFA, FundAcct}, {"Functional Area", "Account"}),
+
+				    All = Table.Combine({FromKey, FromFund}),
+				    Clean = Table.SelectRows(All, each [Functional Area] <> null and Text.Trim(Text.From([Functional Area])) <> "" and [Account] <> null),
+				    WithKeys = Table.AddColumn(Clean, "FA Key", each fnNormFA([Functional Area]), type text),
+				    WithAcctKey = Table.AddColumn(WithKeys, "Account Key", each fnNormAcct([Account]), type text),
+				    Deduped = Table.Distinct(WithAcctKey, {"FA Key"}),
+				    WithPg = Table.AddColumn(Deduped, "Pay Group", each
+				        let f = Text.From([Functional Area]), five = Text.Start(f, 5)
+				        in if Text.Length(five) = 5 and Text.Length(Text.Select(five, {"0" .. "9"})) = 5 then five else "", type text),
+				    Kept = Table.SelectColumns(WithPg, {"Functional Area", "Account", "FA Key", "Account Key", "Pay Group"}),
+				    Unmapped = #table(type table [Functional Area = text, Account = text, #"FA Key" = text, #"Account Key" = text, #"Pay Group" = text], {{"(unmapped)", "Unmapped", "__unmapped__", "UNMAPPED", ""}}),
+				    Final = Table.Combine({Kept, Unmapped})
+				in
+				    Final
+
+	annotation PBI_ResultType = Table

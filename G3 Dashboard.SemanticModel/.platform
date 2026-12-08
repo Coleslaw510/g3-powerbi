@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "SemanticModel",
+    "displayName": "G3 Dashboard"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "f21870ee-34ec-5c32-8ea8-74141bf00555"
+  }
+}

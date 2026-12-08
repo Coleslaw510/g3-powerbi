@@ -1,0 +1,39 @@
+/// Prioritization to Account, from the Spend Plan tab of the master key.
+table SpendPlanKey
+	isHidden
+	lineageTag: 6cca5735-a130-51c6-937a-562a4235c345
+
+	column Prioritization
+		dataType: string
+		lineageTag: f7ea90b5-4fd5-5b5b-add8-cea8b8c4e5a9
+		summarizeBy: none
+		sourceColumn: Prioritization
+
+	column 'Prioritization Key'
+		dataType: string
+		isHidden
+		lineageTag: 4ce45bc6-a642-58f4-b81c-bca8c7713913
+		summarizeBy: none
+		sourceColumn: Prioritization Key
+
+	column Account
+		dataType: string
+		lineageTag: db18a16c-f687-5da9-b98b-28de4af32400
+		summarizeBy: none
+		sourceColumn: Account
+
+	partition SpendPlanKey = m
+		mode: import
+		source =
+				let
+				    T = fnTable("spkey"),
+				    Prio = fnPick(T, {"prioritization", "priority", "prioritisation"}),
+				    Acct = fnPick(T, {"account", "accountname", "acctname", "acct"}),
+				    Raw = Table.FromColumns({Prio, Acct}, {"Prioritization", "Account"}),
+				    Clean = Table.SelectRows(Raw, each [Prioritization] <> null and Text.Trim(Text.From([Prioritization])) <> "" and [Account] <> null),
+				    WithKey = Table.AddColumn(Clean, "Prioritization Key", each fnNormAcct([Prioritization]), type text),
+				    Final = Table.Distinct(Table.SelectColumns(WithKey, {"Prioritization", "Prioritization Key", "Account"}), {"Prioritization Key"})
+				in
+				    Final
+
+	annotation PBI_ResultType = Table

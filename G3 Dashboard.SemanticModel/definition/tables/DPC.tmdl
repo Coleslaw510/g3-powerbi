@@ -1,0 +1,58 @@
+/// DPC (Internal Order) key: the detail project code and its TDC.
+table DPC
+	lineageTag: 4f9015a8-9415-5846-894c-6c9a12e1e1b2
+
+	/// Internal Order / DPC code.
+	column DPC
+		dataType: string
+		lineageTag: 11fa902c-55b2-5658-b9a9-8002111739f2
+		summarizeBy: none
+		sourceColumn: DPC
+
+	column 'DPC Key'
+		dataType: string
+		isHidden
+		lineageTag: 6d3b2874-9f35-524e-8725-eb1c51402af2
+		summarizeBy: none
+		sourceColumn: DPC Key
+
+	/// Description from the master key.
+	column 'DPC Name'
+		dataType: string
+		lineageTag: 76f00491-5019-53c6-9cca-6fb522db46ae
+		summarizeBy: none
+		sourceColumn: DPC Name
+
+	column Account
+		dataType: string
+		lineageTag: a97ffb35-a514-59c7-bc54-8db07c888d78
+		summarizeBy: none
+		sourceColumn: Account
+
+	/// TDC grouping, e.g. UNIT TRAINING.
+	column 'TDC Name'
+		dataType: string
+		lineageTag: ee291787-0981-5586-ad76-2fef2e16abc6
+		summarizeBy: none
+		sourceColumn: TDC Name
+
+	partition DPC = m
+		mode: import
+		source =
+				let
+				    T = fnTable("dpckey"),
+				    Code = fnPick(T, {"dpc", "internalorder", "dpccode"}),
+				    Desc = fnPick(T, {"description", "desc", "dpcdescription"}),
+				    Acct = fnPick(T, {"account", "accountname", "acctname", "acct"}),
+				    Tdc = fnPick(T, {"tdc"}),
+				    Raw = Table.FromColumns({Code, Desc, Acct, Tdc}, {"DPC", "Description", "Account", "TDC"}),
+				    Clean = Table.SelectRows(Raw, each [DPC] <> null and Text.Trim(Text.From([DPC])) <> ""),
+				    WithKey = Table.AddColumn(Clean, "DPC Key", each fnNormFA([DPC]), type text),
+				    Deduped = Table.Distinct(WithKey, {"DPC Key"}),
+				    Named = Table.AddColumn(Deduped, "DPC Name", each if [Description] = null or Text.Trim(Text.From([Description])) = "" then Text.From([DPC]) else Text.From([Description]), type text),
+				    WithTdc = Table.AddColumn(Named, "TDC Name", each if [TDC] = null or Text.Trim(Text.From([TDC])) = "" then "No TDC" else Text.From([TDC]), type text),
+				    Final = Table.SelectColumns(WithTdc, {"DPC", "DPC Key", "DPC Name", "Account", "TDC Name"})
+				in
+				    Final
+
+	annotation PBI_ResultType = Table

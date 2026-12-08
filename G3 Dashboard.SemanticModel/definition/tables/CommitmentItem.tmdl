@@ -1,0 +1,30 @@
+/// Commitment item (FIPEX) key.
+table CommitmentItem
+	lineageTag: f0c2d494-0e4b-54ac-8cf4-389e0922c46f
+
+	column 'Commitment Item'
+		dataType: string
+		lineageTag: 4efecb8f-4dec-5adc-b0ed-4dc200b71b2b
+		summarizeBy: none
+		sourceColumn: Commitment Item
+
+	column Description
+		dataType: string
+		lineageTag: 0ac7b164-2abc-5455-9a95-38324c248492
+		summarizeBy: none
+		sourceColumn: Description
+
+	partition CommitmentItem = m
+		mode: import
+		source =
+				let
+				    T = fnTable("cikey"),
+				    Ci = fnPick(T, {"commitmentitem", "commititem", "commitmentitemfipex", "ci"}),
+				    Desc = fnPick(T, {"description", "desc", "commitmentitemdescription"}),
+				    Raw = Table.FromColumns({Ci, Desc}, {"Commitment Item", "Description"}),
+				    Clean = Table.SelectRows(Raw, each [Commitment Item] <> null and Text.Trim(Text.From([Commitment Item])) <> ""),
+				    Final = Table.Distinct(Clean, {"Commitment Item"})
+				in
+				    Final
+
+	annotation PBI_ResultType = Table

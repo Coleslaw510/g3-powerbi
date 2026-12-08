@@ -1,0 +1,71 @@
+relationship ed977741-206c-5537-ab2e-9ec41eec72d0
+	fromColumn: Funding.'Fiscal Year'
+	toColumn: FY.FY
+
+relationship f7678fae-57c0-5740-bcbc-b2be97bdd42f
+	fromColumn: SOF.FY
+	toColumn: FY.FY
+
+relationship cd59d434-7892-5400-9272-e49baeb59519
+	fromColumn: SpendPlan.'Fiscal Year'
+	toColumn: FY.FY
+
+relationship a95579ec-e31f-5ef0-b680-ba241815b6b7
+	fromColumn: SOF.FM
+	toColumn: 'Fiscal Month'.FM
+
+relationship 395afedd-5f4c-557b-8aff-dc1ef90a9bbd
+	fromColumn: SpendPlan.FM
+	toColumn: 'Fiscal Month'.FM
+
+relationship 8cb29f4e-89c0-58ab-8569-3404110c9a4c
+	fromColumn: Account.Fund
+	toColumn: Fund.Fund
+
+relationship 2e79d5b0-4a3b-58f9-948a-3b9c9b11b533
+	fromColumn: Accounts.Account
+	toColumn: Account.Account
+
+relationship 6181e153-7c47-5fe8-930c-35c1c0f47e74
+	fromColumn: Funding.Account
+	toColumn: Account.Account
+
+relationship 19ca214b-c945-537c-9cc5-805055b0cec7
+	fromColumn: 'Commitment Log'.Account
+	toColumn: Account.Account
+
+relationship c1dd110d-0737-5e67-826c-5fe4e305c78e
+	fromColumn: FMZ3.Account
+	toColumn: Account.Account
+
+relationship f4f3b746-1a0b-551b-af00-44321013fe45
+	fromColumn: SpendPlan.Account
+	toColumn: Account.Account
+
+relationship 8c7232f5-4611-50fc-8e9b-ddf2828df1f3
+	fromColumn: SOF.'FA Key'
+	toColumn: Accounts.'FA Key'
+
+relationship d6e80bd9-d771-5da4-b95c-fe817594df36
+	fromColumn: SOF.DPC
+	toColumn: DPC.DPC
+
+relationship 2afea13e-64bf-5f34-a167-a3f2422ae3a9
+	fromColumn: 'Commitment Log'.DPC
+	toColumn: DPC.DPC
+
+relationship 5e25667a-7c60-57fd-b807-bf479ef94d04
+	fromColumn: SOF.'Commitment Item'
+	toColumn: CommitmentItem.'Commitment Item'
+
+relationship d186c9fd-b8ba-5be8-bd6b-e430b1899a8f
+	fromColumn: FMZ3.'Commitment Item'
+	toColumn: CommitmentItem.'Commitment Item'
+
+relationship 120c53bc-912c-5853-9fd0-41f8071efc3a
+	fromColumn: SOF.UIC
+	toColumn: Units.UIC
+
+relationship 3113632f-34c1-52a4-97ff-b7351c5a3c02
+	fromColumn: SpendPlan.Prioritization
+	toColumn: SpendPlanKey.Prioritization

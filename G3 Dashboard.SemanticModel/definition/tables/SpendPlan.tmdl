@@ -1,0 +1,74 @@
+/// Spend plan, unpivoted: one row per account, prioritization and fiscal month.
+table SpendPlan
+	lineageTag: c55b61e8-f1bb-5502-a1fc-be531bf40bff
+
+	column Account
+		dataType: string
+		lineageTag: ca5a9c0a-e037-5217-ab7d-0e68b5b54147
+		summarizeBy: none
+		sourceColumn: Account
+
+	column Prioritization
+		dataType: string
+		lineageTag: 2fc39414-0afb-5734-8ab6-b70c81846c59
+		summarizeBy: none
+		sourceColumn: Prioritization
+
+	column 'Fiscal Year'
+		dataType: string
+		lineageTag: 6b3715b9-5fd7-571c-833c-33f2ade2da2d
+		summarizeBy: none
+		sourceColumn: Fiscal Year
+
+	column FM
+		dataType: int64
+		formatString: 0
+		lineageTag: c7bcf039-bf3e-507a-8cac-e1bd70eb1176
+		summarizeBy: none
+		sourceColumn: FM
+
+	/// Planned amount for that month.
+	column Value
+		dataType: double
+		formatString: $#,0.00
+		lineageTag: fd4a73ed-af72-5e0d-b82a-7551062aa31f
+		summarizeBy: sum
+		sourceColumn: Value
+
+	partition SpendPlan = m
+		mode: import
+		source =
+				let
+				    T = fnTable("plan"),
+				    Headers = Table.ColumnNames(T),
+				    MonthCols = List.Select(Headers, each fnFiscalMonth(_) <> null),
+				    Unpivoted =
+				        if List.IsEmpty(MonthCols) then
+				            #table({"Header", "Amount"}, {})
+				        else
+				            Table.Unpivot(T, MonthCols, "Header", "Amount"),
+				    WithFM = Table.AddColumn(Unpivoted, "FM", each fnFiscalMonth([Header]), Int64.Type),
+				    WithAmount = Table.AddColumn(WithFM, "Value", each fnAmount([Amount]), type number),
+				    Prio = fnPick(WithAmount, {"prioritization", "priority", "prioritisation"}),
+				    Acct = fnPick(WithAmount, {"account", "accountname", "acctname", "acct"}),
+				    Fy = fnPick(WithAmount, {"fiscalyear", "fy"}),
+				    Labelled = Table.FromColumns({Prio, Acct, Fy, Table.Column(WithAmount, "FM"), Table.Column(WithAmount, "Value")},
+				        {"Prioritization", "Account", "FY Raw", "FM", "Value"}),
+				    Clean = Table.SelectRows(Labelled, each [Value] <> null and [FM] <> null),
+				    WithAcct = Table.AddColumn(Clean, "Account Final", each
+				        let pk = fnNormAcct([Prioritization]), ak = fnNormAcct([Account]),
+				            byPrio = Table.SelectRows(SpendPlanKey, each [Prioritization Key] = pk),
+				            byAcct = Table.SelectRows(Account, each [Account Key] = ak)
+				        in
+				            if not Table.IsEmpty(byPrio) then byPrio{0}[Account]
+				            else if not Table.IsEmpty(byAcct) then byAcct{0}[Account]
+				            else if ak <> "" then [Account]
+				            else "Unmapped", type text),
+				    WithFy = Table.AddColumn(WithAcct, "Fiscal Year", each
+				        let y = fnFiscalYear([FY Raw]) in if y = null then fnCurrentFY() else y, type text),
+				    Final = Table.SelectColumns(Table.RenameColumns(WithFy, {{"Account Final", "Account"}}),
+				        {"Account", "Prioritization", "Fiscal Year", "FM", "Value"})
+				in
+				    Final
+
+	annotation PBI_ResultType = Table

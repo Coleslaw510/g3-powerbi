@@ -1,0 +1,29 @@
+model 'G3 Dashboard'
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	discourageImplicitMeasures
+	sourceQueryCulture: en-US
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation PBI_QueryOrder = ["SourceFolder", "fnToken", "fnAmount", "fnFiscalMonth", "fnFiscalYear", "fnNormFA", "fnNormAcct", "fnNormDoc", "fnUnitKey", "fnHeaderRow", "fnSheetKind", "fnPromote", "fnPick", "fnSheet", "fnTable", "fnRawSheets", "fnCurrentFY", "fnFundMap", "fnProgramMap", "fnExcludedDPC", "fnSOFBase", "FY", "Fiscal Month", "Fund", "View", "Account", "Accounts", "DPC", "CommitmentItem", "Units", "Funding", "SOF", "Commitment Log", "FMZ3", "SpendPlan", "SpendPlanKey", "_Measures"]
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+ref table FY
+ref table 'Fiscal Month'
+ref table Fund
+ref table View
+ref table Account
+ref table Accounts
+ref table DPC
+ref table CommitmentItem
+ref table Units
+ref table Funding
+ref table SOF
+ref table 'Commitment Log'
+ref table FMZ3
+ref table SpendPlan
+ref table SpendPlanKey
+ref table _Measures

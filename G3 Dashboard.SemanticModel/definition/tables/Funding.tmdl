@@ -1,0 +1,82 @@
+/// TDP, AFP and Allotment per account per fiscal year.
+table Funding
+	lineageTag: 1e52f66f-d479-577c-ad82-abb0b0d8d293
+
+	column Account
+		dataType: string
+		lineageTag: b5dcff37-81a9-5069-9df7-b3512b9eada6
+		summarizeBy: none
+		sourceColumn: Account
+
+	column 'Account Key'
+		dataType: string
+		isHidden
+		lineageTag: a3555a07-18c3-5630-bd64-0b740237bf71
+		summarizeBy: none
+		sourceColumn: Account Key
+
+	column 'Fiscal Year'
+		dataType: string
+		lineageTag: 1d0745fb-9607-5663-b48e-ec8fe765941a
+		summarizeBy: none
+		sourceColumn: Fiscal Year
+
+	/// Total Distributed Plan, full year.
+	column TDP
+		dataType: double
+		formatString: $#,0.00
+		lineageTag: 159317a0-137c-53e9-b484-0ff9b754d7f3
+		summarizeBy: sum
+		sourceColumn: TDP
+
+	/// Authority to Fund the Program.
+	column AFP
+		dataType: double
+		formatString: $#,0.00
+		lineageTag: 470ee336-eece-59b7-9696-1b1c348782cd
+		summarizeBy: sum
+		sourceColumn: AFP
+
+	/// Funding available now.
+	column Allotment
+		dataType: double
+		formatString: $#,0.00
+		lineageTag: c9277504-1318-5b35-85e6-1cc6310fb25d
+		summarizeBy: sum
+		sourceColumn: Allotment
+
+	column SAG
+		dataType: string
+		lineageTag: e19574c9-a47a-5cb4-ab8b-0c96b906be8c
+		summarizeBy: none
+		sourceColumn: SAG
+
+	column MDEP
+		dataType: string
+		lineageTag: 12a1e37a-7697-5353-9a2b-b44ee33209f7
+		summarizeBy: none
+		sourceColumn: MDEP
+
+	partition Funding = m
+		mode: import
+		source =
+				let
+				    T = fnTable("fundkey"),
+				    Acct = fnPick(T, {"account", "accountname", "acctname", "acct"}),
+				    Fy = fnPick(T, {"fiscalyear", "fy"}),
+				    Tdp = fnPick(T, {"tdp"}),
+				    Afp = fnPick(T, {"afp"}),
+				    Allot = fnPick(T, {"allotment", "allot", "allotted", "allotmentamt", "allotmentamount", "allotments"}),
+				    Sag = fnPick(T, {"sag"}),
+				    Mdep = fnPick(T, {"mdep"}),
+				    Raw = Table.FromColumns({Acct, Fy, Tdp, Afp, Allot, Sag, Mdep}, {"Account", "FY", "TDP", "AFP", "Allotment", "SAG", "MDEP"}),
+				    Clean = Table.SelectRows(Raw, each [Account] <> null and Text.Trim(Text.From([Account])) <> "" and not Text.StartsWith(Text.Lower(Text.From([Account])), "total")),
+				    WithAmounts = Table.TransformColumns(Clean, {{"TDP", each fnAmount(_), type number}, {"AFP", each fnAmount(_), type number}, {"Allotment", each fnAmount(_), type number}}),
+				    WithFy = Table.AddColumn(WithAmounts, "Fiscal Year", each
+				        let y = fnFiscalYear([FY]) in if y = null then fnCurrentFY() else y, type text),
+				    WithKey = Table.AddColumn(WithFy, "Account Key", each fnNormAcct([Account]), type text),
+				    Final = Table.SelectColumns(WithKey, {"Account", "Account Key", "Fiscal Year", "TDP", "AFP", "Allotment", "SAG", "MDEP"})
+				in
+				    Final
+
+	annotation PBI_ResultType = Table

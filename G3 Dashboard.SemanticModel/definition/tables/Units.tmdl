@@ -1,0 +1,98 @@
+/// Unit hierarchy: MSC, then Battalion / Unit, then UIC.
+table Units
+	lineageTag: c3b61b68-6d2a-5c27-bd43-d38d4ba5f356
+
+	/// Unit Identification Code as it appears in the export.
+	column UIC
+		dataType: string
+		lineageTag: a29b0fda-f487-5554-8f09-8bdd9b86191a
+		summarizeBy: none
+		sourceColumn: UIC
+
+	column 'UIC Key'
+		dataType: string
+		isHidden
+		lineageTag: 1c5b896b-dd24-52dc-bf37-22133f65f455
+		summarizeBy: none
+		sourceColumn: UIC Key
+
+	column 'Unit Name'
+		dataType: string
+		lineageTag: e7b639ae-f00c-5e73-a6c6-19f65d8a8a12
+		summarizeBy: none
+		sourceColumn: Unit Name
+
+	/// MSC, Battalion / Unit or UIC.
+	column 'Level Name'
+		dataType: string
+		lineageTag: 588b0fa0-408a-5ee6-b236-69c5948aec53
+		summarizeBy: none
+		sourceColumn: Level Name
+
+	column 'MSC Key'
+		dataType: string
+		isHidden
+		lineageTag: 0405ffb7-fe1e-59d2-9542-ac4c0228f204
+		summarizeBy: none
+		sourceColumn: MSC Key
+
+	column 'MSC Name'
+		dataType: string
+		lineageTag: 37d18938-5330-59a2-b465-c9ba7c9e7362
+		summarizeBy: none
+		sourceColumn: MSC Name
+
+	column 'Battalion Key'
+		dataType: string
+		isHidden
+		lineageTag: 728448c6-87f2-5067-a308-c2c547b214e0
+		summarizeBy: none
+		sourceColumn: Battalion Key
+
+	column 'Battalion Name'
+		dataType: string
+		lineageTag: 37d06e72-ed77-598b-95c7-767a687b59cb
+		summarizeBy: none
+		sourceColumn: Battalion Name
+
+	column 'Parent Key'
+		dataType: string
+		isHidden
+		lineageTag: 9e6dba2c-a92e-54c7-ac04-35774fa69db7
+		summarizeBy: none
+		sourceColumn: Parent Key
+
+	partition Units = m
+		mode: import
+		source =
+				let
+				    T = fnTable("unitkey"),
+				    Uic = fnPick(T, {"uic", "unitidentificationcodeuic", "unitidentificationcode"}),
+				    Name = fnPick(T, {"unitname", "name", "unit", "unitnm", "unittitle"}),
+				    Msc = fnPick(T, {"msc", "majorsubordinatecommand", "majorsubordinatecmd"}),
+				    Bn = fnPick(T, {"battalionunit", "battalionorunit", "battalion", "bn", "unitbattalion"}),
+				    Level = fnPick(T, {"hierarchylevel", "level", "hierlevel"}),
+				    Parent = fnPick(T, {"parentuic", "parent", "higheruic", "parentunit"}),
+				    Raw = Table.FromColumns({Uic, Name, Msc, Bn, Level, Parent}, {"UIC", "Unit Name", "MSC", "Battalion", "Level", "Parent"}),
+				    Clean = Table.SelectRows(Raw, each [UIC] <> null and Text.Trim(Text.From([UIC])) <> ""),
+				    WithKey = Table.AddColumn(Clean, "UIC Key", each fnUnitKey([UIC]), type text),
+				    Deduped = Table.Distinct(WithKey, {"UIC Key"}),
+				    Lookup = Table.SelectColumns(Deduped, {"UIC Key", "Unit Name"}),
+				    WithMscKey = Table.AddColumn(Deduped, "MSC Key", each fnUnitKey([MSC]), type text),
+				    WithBnKey = Table.AddColumn(WithMscKey, "Battalion Key", each fnUnitKey([Battalion]), type text),
+				    WithParKey = Table.AddColumn(WithBnKey, "Parent Key", each fnUnitKey([Parent]), type text),
+				    WithMscName = Table.AddColumn(WithParKey, "MSC Name", each
+				        let k = [MSC Key], hit = Table.SelectRows(Lookup, each [UIC Key] = k)
+				        in if Table.IsEmpty(hit) then (if [MSC] = null then "" else Text.From([MSC])) else hit{0}[Unit Name], type text),
+				    WithBnName = Table.AddColumn(WithMscName, "Battalion Name", each
+				        let k = [Battalion Key], hit = Table.SelectRows(Lookup, each [UIC Key] = k)
+				        in if Table.IsEmpty(hit) then (if [Battalion] = null then "" else Text.From([Battalion])) else hit{0}[Unit Name], type text),
+				    WithLevel = Table.AddColumn(WithBnName, "Level Name", each
+				        if [Level] = null or Text.Trim(Text.From([Level])) = "" then
+				            (if [MSC Key] = [UIC Key] then "MSC" else if [Battalion Key] = [UIC Key] then "Battalion / Unit" else "UIC")
+				        else Text.From([Level]), type text),
+				    Final = Table.SelectColumns(WithLevel, {"UIC", "UIC Key", "Unit Name", "Level Name", "MSC Key", "MSC Name", "Battalion Key", "Battalion Name", "Parent Key"})
+				in
+				    Final
+
+	annotation PBI_ResultType = Table

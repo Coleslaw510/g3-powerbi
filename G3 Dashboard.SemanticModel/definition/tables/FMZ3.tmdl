@@ -1,0 +1,171 @@
+/// Unliquidated report: open commitments, aged from the posting date.
+table FMZ3
+	lineageTag: ef640dba-7210-5c7d-9fa0-6ed03d82ed1c
+
+	/// Earmarked Funds document; joins to SOF contract_doc_no.
+	column 'Earmarked Funds'
+		dataType: string
+		lineageTag: b54b7859-9bb9-557e-b46e-7904dcef0abf
+		summarizeBy: none
+		sourceColumn: Earmarked Funds
+
+	column 'Document Key'
+		dataType: string
+		isHidden
+		lineageTag: 3ea74a1b-f192-57f7-88bc-48fa8fa31c4e
+		summarizeBy: none
+		sourceColumn: Document Key
+
+	column 'Amount Open'
+		dataType: double
+		formatString: $#,0.00
+		lineageTag: 034e5ead-79d0-51ca-9905-29ffdc9eff4c
+		summarizeBy: sum
+		sourceColumn: Amount Open
+
+	column 'Amount Total'
+		dataType: double
+		formatString: $#,0.00
+		lineageTag: e6c30fe4-ab98-57d1-885d-acf6363c0e86
+		summarizeBy: sum
+		sourceColumn: Amount Total
+
+	column 'Posting Date'
+		dataType: dateTime
+		formatString: Short Date
+		lineageTag: 40c28e93-a034-51bf-805f-f43a9abc74f7
+		summarizeBy: none
+		sourceColumn: Posting Date
+
+	column 'Document Date'
+		dataType: dateTime
+		formatString: Short Date
+		lineageTag: 6d020e91-2ff1-5c3d-9950-4ceee2ce3e44
+		summarizeBy: none
+		sourceColumn: Document Date
+
+	column Order
+		dataType: string
+		lineageTag: 0981c86e-005f-53f2-a27c-934fcb46472a
+		summarizeBy: none
+		sourceColumn: Order
+
+	column 'Order Key'
+		dataType: string
+		isHidden
+		lineageTag: 59e9fc1c-17de-5f57-9c20-1819c27e538e
+		summarizeBy: none
+		sourceColumn: Order Key
+
+	column 'Commitment Item'
+		dataType: string
+		lineageTag: eab08cd9-fe6a-5454-8894-011a4f34ba84
+		summarizeBy: none
+		sourceColumn: Commitment Item
+
+	column 'Functional Area'
+		dataType: string
+		lineageTag: e87e7543-48e1-5361-89a8-2b67eab54134
+		summarizeBy: none
+		sourceColumn: Functional Area
+
+	column 'FA Key'
+		dataType: string
+		isHidden
+		lineageTag: ca42085e-c30a-574c-ba45-3887b567961a
+		summarizeBy: none
+		sourceColumn: FA Key
+
+	column Account
+		dataType: string
+		lineageTag: 3485dd24-f0fc-5b00-bcbb-8b1a778f6268
+		summarizeBy: none
+		sourceColumn: Account
+
+	column 'Header Text'
+		dataType: string
+		lineageTag: af611508-dd54-5c6e-91fb-5245613feb8e
+		summarizeBy: none
+		sourceColumn: Header Text
+
+	column 'Document Type'
+		dataType: string
+		lineageTag: 8d0c87d2-1215-50ee-93d0-46eebe3d8d2c
+		summarizeBy: none
+		sourceColumn: Document Type
+
+	column Supplier
+		dataType: string
+		lineageTag: 30e43781-0330-5259-b2b6-8c27272c3faf
+		summarizeBy: none
+		sourceColumn: Supplier
+
+	column 'Days Open' = DATEDIFF ( FMZ3[Posting Date], TODAY (), DAY )
+		dataType: int64
+		formatString: 0
+		lineageTag: 54f78b22-f36a-5d73-b1b8-c85c5c1ce408
+		summarizeBy: none
+
+	column 'Age Bucket' =
+			VAR d = FMZ3[Days Open]
+			RETURN
+			    SWITCH ( TRUE (),
+			        ISBLANK ( d ), "Unknown",
+			        d <= 30, "0-30 days",
+			        d <= 60, "31-60 days",
+			        d <= 90, "61-90 days",
+			        d <= 180, "91-180 days",
+			        "180+ days"
+			    )
+		dataType: string
+		lineageTag: 1fb362a0-536f-5527-93b1-7a36152d1b64
+		summarizeBy: none
+		sortByColumn: 'Age Sort'
+
+	column 'Age Sort' =
+			VAR d = FMZ3[Days Open]
+			RETURN
+			    SWITCH ( TRUE (), ISBLANK ( d ), 9, d <= 30, 1, d <= 60, 2, d <= 90, 3, d <= 180, 4, 5 )
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 25561dde-fc47-5c67-8e0c-d16aaad1f238
+		summarizeBy: none
+
+	partition FMZ3 = m
+		mode: import
+		source =
+				let
+				    T = fnTable("fmz3"),
+				    Open = fnPick(T, {"amountopentc", "amountopen"}),
+				    Total = fnPick(T, {"amounttotaltc", "amounttotal"}),
+				    Post = fnPick(T, {"postingdate"}),
+				    DocDate = fnPick(T, {"documentdate"}),
+				    Fmz = fnPick(T, {"earmarkedfunds", "earmarkedfundsdocument"}),
+				    Fa = fnPick(T, {"functionalarea", "functionalareafarea", "farea"}),
+				    Order = fnPick(T, {"order", "internalorder"}),
+				    Ci = fnPick(T, {"commitmentitem"}),
+				    Hdr = fnPick(T, {"documentheadertext", "headertext"}),
+				    Dt = fnPick(T, {"documenttype"}),
+				    Supplier = fnPick(T, {"supplier", "vendor"}),
+				    Raw = Table.FromColumns({Open, Total, Post, DocDate, Fmz, Fa, Order, Ci, Hdr, Dt, Supplier},
+				        {"Amount Open", "Amount Total", "Posting Date", "Document Date", "Earmarked Funds", "Functional Area", "Order", "Commitment Item", "Header Text", "Document Type", "Supplier"}),
+				    WithAmounts = Table.TransformColumns(Raw, {{"Amount Open", each fnAmount(_), type number}, {"Amount Total", each fnAmount(_), type number}}),
+				    Absed = Table.TransformColumns(WithAmounts, {{"Amount Open", each if _ = null then null else Number.Abs(_), type number}, {"Amount Total", each if _ = null then null else Number.Abs(_), type number}}),
+				    WithDates = Table.TransformColumns(Absed, {{"Posting Date", each try Date.From(_) otherwise null, type date}, {"Document Date", each try Date.From(_) otherwise null, type date}}),
+				    WithFAKey = Table.AddColumn(WithDates, "FA Key", each fnNormFA([Functional Area]), type text),
+				    WithOrderKey = Table.AddColumn(WithFAKey, "Order Key", each fnNormFA([Order]), type text),
+				    WithAcct = Table.AddColumn(WithOrderKey, "Account", each
+				        let fa = [FA Key], ok = [Order Key],
+				            byFa = Table.SelectRows(Accounts, each [FA Key] = fa),
+				            byDpc = Table.SelectRows(DPC, each [DPC Key] = ok)
+				        in
+				            if not Table.IsEmpty(byFa) then byFa{0}[Account]
+				            else if not Table.IsEmpty(byDpc) then byDpc{0}[Account]
+				            else "Unmapped", type text),
+				    WithDocKey = Table.AddColumn(WithAcct, "Document Key", each fnNormDoc([Earmarked Funds]), type text),
+				    Final = Table.SelectColumns(WithDocKey, {"Earmarked Funds", "Document Key", "Amount Open", "Amount Total", "Posting Date", "Document Date", "Order", "Order Key", "Commitment Item", "Functional Area", "FA Key", "Account", "Header Text", "Document Type", "Supplier"})
+				in
+				    Final
+
+	annotation PBI_ResultType = Table

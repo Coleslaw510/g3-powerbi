@@ -1,0 +1,34 @@
+name: validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install validator dependencies
+        run: pip install jsonschema
+
+      - name: Rebuild the project from source
+        run: python3 tools/build.py
+
+      - name: Fail if the committed files are stale
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "Generated files are out of date. Run tools/build.py and commit the result."
+            git status --short
+            exit 1
+          fi
+
+      - name: Validate
+        run: python3 tools/validate.py

@@ -1,0 +1,50 @@
+/// Fiscal month: 1 = October, 12 = September.
+table 'Fiscal Month'
+	lineageTag: 87487939-3394-5741-a2fb-d1f4d6c33754
+
+	/// Fiscal month number, 1 = October.
+	column FM
+		dataType: int64
+		formatString: 0
+		lineageTag: 1885859c-9bda-5000-917e-b82dbbadfd41
+		summarizeBy: none
+		sourceColumn: FM
+
+	column Month
+		dataType: string
+		lineageTag: 1c542f04-5534-598c-811a-02c1f081eca7
+		summarizeBy: none
+		sourceColumn: Month
+		sortByColumn: FM
+
+	column 'Month Short'
+		dataType: string
+		lineageTag: e76c4304-db0c-5702-a984-12f714273caa
+		summarizeBy: none
+		sourceColumn: Month Short
+		sortByColumn: FM
+
+	partition 'Fiscal Month' = m
+		mode: import
+		source =
+				let
+				    Rows =
+				        {
+				            [FM = 1, Month = "October", #"Month Short" = "Oct"],
+				            [FM = 2, Month = "November", #"Month Short" = "Nov"],
+				            [FM = 3, Month = "December", #"Month Short" = "Dec"],
+				            [FM = 4, Month = "January", #"Month Short" = "Jan"],
+				            [FM = 5, Month = "February", #"Month Short" = "Feb"],
+				            [FM = 6, Month = "March", #"Month Short" = "Mar"],
+				            [FM = 7, Month = "April", #"Month Short" = "Apr"],
+				            [FM = 8, Month = "May", #"Month Short" = "May"],
+				            [FM = 9, Month = "June", #"Month Short" = "Jun"],
+				            [FM = 10, Month = "July", #"Month Short" = "Jul"],
+				            [FM = 11, Month = "August", #"Month Short" = "Aug"],
+				            [FM = 12, Month = "September", #"Month Short" = "Sep"]
+				        },
+				    Final = Table.FromRecords(Rows, type table [FM = number, Month = text, #"Month Short" = text])
+				in
+				    Final
+
+	annotation PBI_ResultType = Table

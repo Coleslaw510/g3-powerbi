@@ -1,0 +1,40 @@
+/// The three OMNG funds this dashboard tracks.
+table Fund
+	lineageTag: 3990bf7d-6297-5a71-9258-f0c8609a6349
+
+	column Fund
+		dataType: string
+		lineageTag: 49fdfb87-19e9-5946-b41d-d8852b4140da
+		summarizeBy: none
+		sourceColumn: Fund
+
+	column 'Fund Name'
+		dataType: string
+		lineageTag: 6ec4e096-4129-5a6f-840e-c0c66a3b948d
+		summarizeBy: none
+		sourceColumn: Fund Name
+
+	column Sort
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: ee328f3e-b4e5-58b2-b349-d640c2fc1661
+		summarizeBy: none
+		sourceColumn: Sort
+
+	partition Fund = m
+		mode: import
+		source =
+				let
+				    Rows =
+				        {
+				            [Sort = 1, Fund = "206010", #"Fund Name" = "206010 - Training"],
+				            [Sort = 2, Fund = "206011", #"Fund Name" = "206011 - OSS"],
+				            [Sort = 3, Fund = "206510", #"Fund Name" = "206510 - Antiterrorism"],
+				            [Sort = 9, Fund = "Unmapped", #"Fund Name" = "Not on the fund map"]
+				        },
+				    Final = Table.FromRecords(Rows, type table [Sort = number, Fund = text, #"Fund Name" = text])
+				in
+				    Final
+
+	annotation PBI_ResultType = Table

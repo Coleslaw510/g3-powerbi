@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Report",
+    "displayName": "G3 Dashboard"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "c123f6a8-6fea-5de4-a289-9b77e6f05f65"
+  }
+}

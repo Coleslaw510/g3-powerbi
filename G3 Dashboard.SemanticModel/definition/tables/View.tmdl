@@ -1,0 +1,44 @@
+/// Disconnected table that drives the TDP / AFP / Allotment switch. Nothing joins to it.
+table View
+	lineageTag: 0b97be25-8f76-54c0-a0d6-15d56e88452b
+
+	/// The funding view in context.
+	measure 'View Label' = SELECTEDVALUE ( 'View'[View], "TDP" )
+		lineageTag: a257fbb9-4af6-577e-8b39-6f6f1d50d2eb
+
+	/// TDP, AFP or Allotment.
+	column View
+		dataType: string
+		lineageTag: 672543a3-2833-57bb-8618-11ea21be427a
+		summarizeBy: none
+		sourceColumn: View
+
+	column 'View Help'
+		dataType: string
+		lineageTag: 312ff31e-37d9-5bed-a93e-50eb336ec603
+		summarizeBy: none
+		sourceColumn: View Help
+
+	column Sort
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: f15f8075-c010-5009-afe3-97ce76562efb
+		summarizeBy: none
+		sourceColumn: Sort
+
+	partition View = m
+		mode: import
+		source =
+				let
+				    Rows =
+				        {
+				            [Sort = 1, View = "TDP", #"View Help" = "Full-year funding. Execution counts commitments."],
+				            [Sort = 2, View = "AFP", #"View Help" = "Funding through a date. Execution is obligations plus disbursements."],
+				            [Sort = 3, View = "Allotment", #"View Help" = "Funding available now. Execution is obligations plus disbursements."]
+				        },
+				    Final = Table.FromRecords(Rows, type table [Sort = number, View = text, #"View Help" = text])
+				in
+				    Final
+
+	annotation PBI_ResultType = Table

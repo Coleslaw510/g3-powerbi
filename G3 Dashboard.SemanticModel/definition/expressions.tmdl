@@ -1,0 +1,324 @@
+// Folder holding the source workbooks. Change this in
+// Transform data > Manage parameters, or point it at a SharePoint site.
+expression SourceFolder = "C:/G3/Source" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 73e9d4b8-14f2-510a-9f1a-05225e80ec8f
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Text
+
+// Header token: lower case, letters and digits only. "Total Expenditure" -> "totalexpenditure".
+expression fnToken = (v as any) as text =>
+    let
+        s = if v = null then "" else Text.From(v),
+        noNbsp = Text.Replace(s, Character.FromNumber(160), " "),
+        low = Text.Lower(noNbsp),
+        tok = Text.Select(low, {"a" .. "z", "0" .. "9"})
+    in
+        tok
+
+// Reads a number from anything Excel hands over, including "($1,234.56)", "1,234.56-" and "$-12.00".
+expression fnAmount = (v as any) as nullable number =>
+    if v = null then
+        null
+    else if Value.Is(v, type number) then
+        v
+    else
+        let
+            raw = Text.Trim(Text.From(v)),
+            blank = raw = "" or Text.Upper(raw) = "NULL" or Text.Upper(raw) = "N/A" or raw = "-",
+            paren = Text.StartsWith(raw, "(") and Text.EndsWith(raw, ")"),
+            s1 = if paren then Text.Middle(raw, 1, Text.Length(raw) - 2) else raw,
+            t1 = Text.Trim(s1),
+            trail = Text.EndsWith(t1, "-"),
+            s2 = if trail then Text.Trim(Text.Start(t1, Text.Length(t1) - 1)) else t1,
+            lead = Text.StartsWith(s2, "-") or Text.StartsWith(s2, Character.FromNumber(8722)),
+            s3 = if lead then Text.Trim(Text.Middle(s2, 1)) else s2,
+            digits = Text.Select(s3, {"0" .. "9", ".", ",", "e", "E"}),
+            plain = Text.Replace(digits, ",", ""),
+            n = try Number.FromText(plain, "en-US") otherwise null,
+            flips = (if paren then 1 else 0) + (if trail then 1 else 0) + (if lead then 1 else 0)
+        in
+            if blank or n = null then
+                null
+            else if Number.Mod(flips, 2) = 1 then
+                -n
+            else
+                n
+
+// Fiscal month 1..12 (October = 1). Accepts 2, "P02", "2027002", "October", a date.
+expression fnFiscalMonth = (v as any) as nullable number =>
+    if v = null then
+        null
+    else if Value.Is(v, type number) then
+        let
+            n = Number.Round(v)
+        in
+            if n >= 2000001 and n <= 2099012 then
+                (if Number.Mod(n, 1000) >= 1 and Number.Mod(n, 1000) <= 12 then Number.Mod(n, 1000) else null)
+            else if n >= 1 and n <= 12 then
+                n
+            else
+                null
+    else
+        let
+            t = Text.Lower(Text.Trim(Text.From(v))),
+            names = {{"oct", 1}, {"nov", 2}, {"dec", 3}, {"jan", 4}, {"feb", 5}, {"mar", 6}, {"apr", 7}, {"may", 8}, {"jun", 9}, {"jul", 10}, {"aug", 11}, {"sep", 12}},
+            byName = List.First(List.Select(names, each Text.StartsWith(t, _{0})), null),
+            digits = Text.Select(t, {"0" .. "9"}),
+            num = if digits = "" then null else try Number.FromText(digits) otherwise null,
+            n2 = if num = null then null else if num >= 2000001 and num <= 2099012 then Number.Mod(num, 1000) else num
+        in
+            if byName <> null then
+                byName{1}
+            else if n2 <> null and n2 >= 1 and n2 <= 12 then
+                n2
+            else
+                null
+
+// Fiscal year as 4 characters of text: 2027, "FY27", "2027.0" -> "2027".
+expression fnFiscalYear = (v as any) as nullable text =>
+    if v = null then
+        null
+    else
+        let
+            digits = Text.Select(Text.From(v), {"0" .. "9"}),
+            n = if digits = "" then null else try Number.FromText(digits) otherwise null
+        in
+            if n = null then
+                null
+            else if n < 100 then
+                Text.From(2000 + n)
+            else
+                Text.From(Number.Round(n))
+
+// Functional Area join key: letters and digits, upper case, leading zeros dropped when all digits.
+expression fnNormFA = (v as any) as text =>
+    let
+        s = Text.Upper(Text.Select(Text.From(if v = null then "" else v), {"A" .. "Z", "0" .. "9"})),
+        allDigits = s <> "" and Text.Length(Text.Select(s, {"0" .. "9"})) = Text.Length(s),
+        trimmed = if allDigits then Text.TrimStart(s, "0") else s
+    in
+        if trimmed = "" then (if s = "" then "" else "0") else trimmed
+
+// Account join key: case, padding, hidden characters and spacing around / - & are ignored.
+expression fnNormAcct = (v as any) as text =>
+    let
+        s = if v = null then "" else Text.From(v),
+        cleaned = Text.Replace(Text.Replace(Text.Replace(s, Character.FromNumber(160), " "), Character.FromNumber(8203), ""), "#(tab)", " "),
+        parts = List.Select(List.Transform(Text.Split(cleaned, " "), each Text.Trim(_)), each _ <> ""),
+        joined = Text.Combine(parts, " ")
+    in
+        Text.Upper(joined)
+
+// Document number join key: letters and digits, upper case.
+expression fnNormDoc = (v as any) as text =>
+    Text.Upper(Text.Select(Text.From(if v = null then "" else v), {"A" .. "Z", "0" .. "9"}))
+
+// UIC key: letters and digits, upper case.
+expression fnUnitKey = (v as any) as text =>
+    Text.Upper(Text.Select(Text.From(if v = null then "" else v), {"A" .. "Z", "0" .. "9"}))
+
+// Zero-based index of the header row: the first row that is all text and has at
+// least three labels. Real GFEBS exports often carry a title row or two above it.
+expression fnHeaderRow = (tbl as table) as number =>
+    let
+        Rows = Table.ToRows(Table.FirstN(tbl, 20)),
+        Count = List.Count(Rows),
+        Idx = if Count = 0 then {} else {0 .. Count - 1},
+        TextScore = List.Transform(Idx, (i) => List.Count(List.Select(Rows{i}, each Value.Is(_, type text) and Text.Trim(Text.From(_)) <> ""))),
+        NumScore = List.Transform(Idx, (i) => List.Count(List.Select(Rows{i}, each Value.Is(_, type number)))),
+        Good = List.Select(Idx, (i) => TextScore{i} >= 3 and NumScore{i} = 0)
+    in
+        if List.IsEmpty(Good) then 0 else List.First(Good)
+
+// Which report is this worksheet? Decided by its header row, never by its name.
+expression fnSheetKind = (tbl as table, hr as number) as nullable text =>
+    let
+        AllRows = Table.ToRows(tbl),
+        Row = if List.Count(AllRows) > hr then AllRows{hr} else {},
+        Names = List.Transform(Row, each fnToken(_)),
+        Has = (x as text) as logical => List.Contains(Names, x),
+        MonthCount = List.Count(List.Distinct(List.RemoveNulls(List.Transform(Row, each fnFiscalMonth(_)))))
+    in
+        if Has("earmarkedfunds") and (Has("amountopentc") or Has("amountopen")) then
+            "fmz3"
+        else if Has("entrytype") and Has("amount") and (Has("internalorder") or Has("dpc")) then
+            "commit"
+        else if Has("contractdocno") or Has("obligationamtcum") or Has("commitmentamtcum") or Has("disbursementamtcum") then
+            "export"
+        else if (Has("prioritization") or Has("priority")) and MonthCount >= 6 then
+            "plan"
+        else if (Has("account") or Has("acct") or Has("accountname")) and MonthCount >= 6 and not (Has("tdp") or Has("afp")) then
+            "plan"
+        else if (Has("prioritization") or Has("priority")) and (Has("account") or Has("acct") or Has("accountname")) then
+            "spkey"
+        else if (Has("commitmentitem") or Has("commititem")) and (Has("description") or Has("desc")) and not (Has("dpc") or Has("internalorder") or Has("tdc")) and not (Has("account") or Has("acct")) then
+            "cikey"
+        else if Has("uic") and (Has("unitname") or Has("unit") or (Has("name") and (Has("msc") or Has("battalionunit")))) then
+            "unitkey"
+        else if Has("hierarchylevel") or (Has("level") and (Has("parentuic") or Has("parent") or Has("order"))) then
+            "hierkey"
+        else if Has("tdc") or ((Has("dpc") or Has("internalorder")) and (Has("description") or Has("desc"))) then
+            "dpckey"
+        else if (Has("tdp") or Has("afp")) and (Has("account") or Has("acct") or Has("accountname")) then
+            "fundkey"
+        else if Has("functionalarea") and (Has("account") or Has("acct") or Has("accountname")) then
+            "acctkey"
+        else
+            null
+
+// Promote the detected header row into column names.
+expression fnPromote = (tbl as table, hr as number) as table =>
+    Table.PromoteHeaders(Table.Skip(tbl, hr), [PromoteAllScalars = true])
+
+// Resolve a logical column from a list of candidate header tokens.
+// Returns a list the same length as the table, or nulls when nothing matches.
+expression fnPick = (tbl as table, candidates as list) as list =>
+    let
+        Names = Table.ColumnNames(tbl),
+        Tokens = List.Transform(Names, each fnToken(_)),
+        Found = List.First(List.Select(candidates, (c) => List.Contains(Tokens, c)), null),
+        Idx = if Found = null then null else List.PositionOf(Tokens, Found)
+    in
+        if Idx = null then List.Repeat({null}, Table.RowCount(tbl)) else Table.Column(tbl, Names{Idx})
+
+// The newest worksheet whose header row looks like the requested report, or null.
+expression fnSheet = (kind as text) as nullable record =>
+    let
+        Matches = Table.Sort(Table.SelectRows(fnRawSheets(), each [Kind] = kind), {{"Modified", Order.Descending}}),
+        Result =
+            if Table.IsEmpty(Matches) then
+                null
+            else
+                [Data = Matches{0}[Data], HeaderRow = Matches{0}[HeaderRow], File = Matches{0}[FileName], Sheet = Matches{0}[SheetName]]
+    in
+        Result
+
+// The promoted table for a report type, or a one-column stub so downstream steps still run.
+expression fnTable = (kind as text) as table =>
+    let
+        S = fnSheet(kind),
+        Result = if S = null then #table({"Empty"}, {}) else fnPromote(S[Data], S[HeaderRow])
+    in
+        Result
+
+// Every worksheet of every workbook in SourceFolder, tagged with the report it looks like.
+expression fnRawSheets = () =>
+		let
+		    Files = Folder.Files(SourceFolder),
+		    Kept = Table.SelectRows(Files, each List.Contains({".xlsx", ".xlsb", ".xlsm", ".xls"}, Text.Lower([Extension]))),
+		    NotTemp = Table.SelectRows(Kept, each not Text.StartsWith([Name], "~$")),
+		    Renamed = Table.RenameColumns(NotTemp, {{"Name", "FileName"}, {"Date modified", "Modified"}}),
+		    WithBook = Table.AddColumn(Renamed, "Book", each Excel.Workbook([Content], null, true)),
+		    Sheets = Table.ExpandTableColumn(WithBook, "Book", {"Name", "Data", "Kind"}, {"SheetName", "Data", "SheetKind"}),
+		    OnlySheets = Table.SelectRows(Sheets, each [SheetKind] = "Sheet"),
+		    WithHeader = Table.AddColumn(OnlySheets, "HeaderRow", each fnHeaderRow([Data])),
+		    WithKind = Table.AddColumn(WithHeader, "Kind", each fnSheetKind([Data], [HeaderRow])),
+		    Final = Table.SelectColumns(WithKind, {"FileName", "SheetName", "Modified", "Data", "HeaderRow", "Kind"})
+		in
+		    Final
+
+// The fiscal year the dashboard opens on: October starts a new one.
+expression fnCurrentFY = () =>
+		let
+		    Today = Date.From(DateTime.LocalNow()),
+		    Final = Text.From(Date.Year(Today) + (if Date.Month(Today) >= 10 then 1 else 0))
+		in
+		    Final
+
+// Fund  ->  account names. Used to put TDP / AFP / Allotment under the right fund.
+expression fnFundMap = () =>
+		let
+		    Rows =
+		        {
+		            [Fund = "206010", Account = "AT"],
+		            [Fund = "206010", Account = "IDT"],
+		            [Fund = "206010", Account = "AFTP"],
+		            [Fund = "206010", Account = "EBDL"],
+		            [Fund = "206010", Account = "IET"],
+		            [Fund = "206010", Account = "SCHOOLS"],
+		            [Fund = "206010", Account = "IDT SUPPORT"],
+		            [Fund = "206010", Account = "TRAINING SUPPORT"],
+		            [Fund = "206010", Account = "LANGUAGE"],
+		            [Fund = "206010", Account = "CYBER"],
+		            [Fund = "206010", Account = "FOUNDRY"],
+		            [Fund = "206010", Account = "SRP SUPPORT"],
+		            [Fund = "206010", Account = "NET"],
+		            [Fund = "206010", Account = "NTC"],
+		            [Fund = "206010", Account = "TRAUMA TRAINING"],
+		            [Fund = "206011", Account = "OSS SCHOOLS"],
+		            [Fund = "206011", Account = "OSS OPS/TRAINING"],
+		            [Fund = "206510", Account = "ANTITERRORISM"],
+		            [Fund = "206510", Account = "SECURITY"],
+		            [Fund = "206510", Account = "TRAUMA TRAINING 2065"]
+		        },
+		    Table1 = Table.FromRecords(Rows, type table [Fund = text, Account = text]),
+		    WithKey = Table.AddColumn(Table1, "Account Key", each fnNormAcct([Account]), type text),
+		    Final = Table.SelectColumns(WithKey, {"Fund", "Account", "Account Key"})
+		in
+		    Final
+
+// Account  ->  program page (IDT, AT, Schools, Mob).
+expression fnProgramMap = () =>
+		let
+		    Rows =
+		        {
+		            [Program = "Mob", Account = "OSS OPS/TRAINING"],
+		            [Program = "Mob", Account = "MOB"],
+		            [Program = "Mob", Account = "MOBILIZATION"],
+		            [Program = "IDT", Account = "IDT"],
+		            [Program = "AT", Account = "AT"],
+		            [Program = "AT", Account = "ANNUAL TRAINING"],
+		            [Program = "Schools", Account = "SCHOOLS"],
+		            [Program = "Schools", Account = "SCHOOL"]
+		        },
+		    Table1 = Table.FromRecords(Rows, type table [Program = text, Account = text]),
+		    WithKey = Table.AddColumn(Table1, "Account Key", each fnNormAcct([Account]), type text),
+		    Final = Table.SelectColumns(WithKey, {"Program", "Account", "Account Key"})
+		in
+		    Final
+
+// Internal Orders to drop from commitments, DPC spend and the FMZ3 Order join.
+expression fnExcludedDPC = () =>
+		let
+		    Final = {"NGDFHDOU"}
+		in
+		    Final
+
+// Status of Funds export, parsed. Signs flipped; Obligation = Total Expenditure - Disbursement.
+expression fnSOFBase = () =>
+		let
+		    T = fnTable("export"),
+		    Doc = fnPick(T, {"contractdocno"}),
+		    Ci = fnPick(T, {"commitmentitem", "commitmentitemfipex"}),
+		    Fa = fnPick(T, {"functionalareafarea", "functionalarea"}),
+		    Appn = fnPick(T, {"appropriationtype", "appropriation"}),
+		    FundRaw = fnPick(T, {"fund", "fundfincode", "fundfinds", "fundfonds", "fundcode"}),
+		    Fy = fnPick(T, {"fiscalyear"}),
+		    Fm = fnPick(T, {"fiscalmonth", "fiscalmonthno", "fiscalmonthnumber", "fiscalmo"}),
+		    Fm2 = fnPick(T, {"fiscalperiod", "fiscalper", "periodperio", "postingperiod", "period"}),
+		    Pdate = fnPick(T, {"postingdateinthedocumentbudat", "postingdate"}),
+		    Com = fnPick(T, {"commitmentamtcum", "commitments", "totalexpenditure", "totalexpenditures"}),
+		    Disb = fnPick(T, {"disbursementamtcum", "disbursements"}),
+		    Uic = fnPick(T, {"uic", "unitidentificationcodeuic", "unitidentificationcode"}),
+		    Raw = Table.FromColumns({Doc, Ci, Fa, Appn, FundRaw, Fy, Fm, Fm2, Pdate, Com, Disb, Uic},
+		        {"Document", "Commitment Item", "Functional Area", "Appropriation", "Fund Raw", "FY Raw", "FM1", "FM2", "Posting Date", "Commitment Raw", "Disbursement Raw", "UIC"}),
+		    NotAllobj = Table.SelectRows(Raw, each [Commitment Item] = null or Text.Upper(Text.Trim(Text.From([Commitment Item]))) <> "ALLOBJ"),
+		    WithAmounts = Table.TransformColumns(NotAllobj, {{"Commitment Raw", each fnAmount(_), type number}, {"Disbursement Raw", each fnAmount(_), type number}}),
+		    Flipped = Table.TransformColumns(WithAmounts, {{"Commitment Raw", each if _ = null then 0 else -_, type number}, {"Disbursement Raw", each if _ = null then 0 else -_, type number}}),
+		    WithOblig = Table.AddColumn(Flipped, "Obligation", each [Commitment Raw] - [Disbursement Raw], type number),
+		    WithFy = Table.AddColumn(WithOblig, "FY", each
+		        let y = fnFiscalYear([FY Raw]) in if y = null then fnCurrentFY() else y, type text),
+		    WithFm = Table.AddColumn(WithFy, "FM", each
+		        let a = fnFiscalMonth([FM1]), b = if a = null then fnFiscalMonth([FM2]) else a
+		        in if b = null then fnFiscalMonth([Posting Date]) else b, Int64.Type),
+		    WithFAKey = Table.AddColumn(WithFm, "FA Key", each fnNormFA([Functional Area]), type text),
+		    WithAcct = Table.AddColumn(WithFAKey, "Account", each
+		        let k = [FA Key], hit = Table.SelectRows(Accounts, each [FA Key] = k)
+		        in if Table.IsEmpty(hit) then "Unmapped" else hit{0}[Account], type text),
+		    WithDocKey = Table.AddColumn(WithAcct, "Document Key", each fnNormDoc([Document]), type text),
+		    WithUicKey = Table.AddColumn(WithDocKey, "UIC Key", each fnUnitKey([UIC]), type text),
+		    Final = Table.SelectColumns(WithUicKey, {"Document", "Document Key", "Commitment Item", "Functional Area", "FA Key", "Account", "Appropriation", "Fund Raw", "FY", "FM", "Commitment Raw", "Disbursement Raw", "Obligation", "UIC", "UIC Key"})
+		in
+		    Final

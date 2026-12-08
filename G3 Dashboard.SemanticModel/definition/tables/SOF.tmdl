@@ -1,0 +1,142 @@
+/// Status of Funds export: the execution lines, one row per document and DPC.
+table SOF
+	lineageTag: 4a9c0efd-58d8-54f2-b7ca-3f9374a2b1e1
+
+	/// Documents in the export.
+	measure Documents = DISTINCTCOUNT ( SOF[Document] )
+		formatString: #,##0
+		displayFolder: Volume
+		lineageTag: a6769124-6ebe-516b-802c-cc6ea6f607e9
+
+	/// contract_doc_no.
+	column Document
+		dataType: string
+		lineageTag: 0765a9a1-b8ab-594f-88e6-7fb960fd9c1c
+		summarizeBy: none
+		sourceColumn: Document
+
+	column 'Document Key'
+		dataType: string
+		isHidden
+		lineageTag: ff544743-0c4f-5e53-a3eb-4ec3cf20142b
+		summarizeBy: none
+		sourceColumn: Document Key
+
+	column 'Commitment Item'
+		dataType: string
+		lineageTag: 267a221f-a39e-58b1-a311-438742d1fcc7
+		summarizeBy: none
+		sourceColumn: Commitment Item
+
+	column 'Functional Area'
+		dataType: string
+		lineageTag: 6fc70241-6886-5935-a4c8-8e7d31dd62b6
+		summarizeBy: none
+		sourceColumn: Functional Area
+
+	column 'FA Key'
+		dataType: string
+		isHidden
+		lineageTag: 95e1bc7b-4c39-5470-89ba-8e0497281c7e
+		summarizeBy: none
+		sourceColumn: FA Key
+
+	/// Denormalised for debugging; filter Account instead.
+	column Account
+		dataType: string
+		isHidden
+		lineageTag: fb0cc4d3-60c4-5488-af8f-a1f99868a035
+		summarizeBy: none
+		sourceColumn: Account
+
+	column Appropriation
+		dataType: string
+		lineageTag: 3516feb0-092c-599a-b663-9180a1b9254a
+		summarizeBy: none
+		sourceColumn: Appropriation
+
+	/// fund_fonds as exported, e.g. 206010D27.
+	column 'Fund Raw'
+		dataType: string
+		lineageTag: 15125574-012b-5557-ac4f-2ed99744eb00
+		summarizeBy: none
+		sourceColumn: Fund Raw
+
+	column FY
+		dataType: string
+		lineageTag: fa255e1b-8d3d-5548-bf52-abfe4cb5aa3b
+		summarizeBy: none
+		sourceColumn: FY
+
+	column FM
+		dataType: int64
+		formatString: 0
+		lineageTag: 3a8efca0-2e95-5c06-8236-259b86f843ae
+		summarizeBy: none
+		sourceColumn: FM
+
+	/// Total expenditure, sign flipped.
+	column Commitment
+		dataType: double
+		formatString: $#,0.00
+		lineageTag: 26185a08-de2c-5bb5-801d-677a855be51c
+		summarizeBy: sum
+		sourceColumn: Commitment
+
+	/// Disbursed, sign flipped.
+	column Disbursement
+		dataType: double
+		formatString: $#,0.00
+		lineageTag: 0a12d93f-3606-500f-a21c-f49aa3040c65
+		summarizeBy: sum
+		sourceColumn: Disbursement
+
+	/// Total expenditure minus disbursement.
+	column Obligation
+		dataType: double
+		formatString: $#,0.00
+		lineageTag: cd7ed36a-4751-5995-9240-6d11781d0ad7
+		summarizeBy: sum
+		sourceColumn: Obligation
+
+	column UIC
+		dataType: string
+		lineageTag: 6e02d05d-3598-5c2f-8f58-f1ae2dd75de1
+		summarizeBy: none
+		sourceColumn: UIC
+
+	column 'UIC Key'
+		dataType: string
+		isHidden
+		lineageTag: a2e5f605-fa3e-5cfe-a362-7dcf81c67f64
+		summarizeBy: none
+		sourceColumn: UIC Key
+
+	/// Order from FMZ3 Earmarked Funds, split when a document carries several.
+	column DPC
+		dataType: string
+		lineageTag: 0d171d3b-268d-553a-bc6e-4b0c79521583
+		summarizeBy: none
+		sourceColumn: DPC
+
+	partition SOF = m
+		mode: import
+		source =
+				let
+				    Orders = Table.SelectRows(FMZ3, each [Document Key] <> "" and [Order Key] <> "" and not List.Contains(fnExcludedDPC(), [Order Key])),
+				    ByDocOrder = Table.Group(Orders, {"Document Key", "Order"}, {{"Order Total", each List.Sum([Amount Total]), type number}}),
+				    DocTotals = Table.Group(ByDocOrder, {"Document Key"}, {{"Doc Total", each List.Sum([Order Total]), type number}}),
+				    WithTotal = Table.Join(ByDocOrder, "Document Key", DocTotals, "Document Key", JoinKind.Inner),
+				    WithShare = Table.AddColumn(WithTotal, "Share", each if [Doc Total] = null or [Doc Total] = 0 then 1 else [Order Total] / [Doc Total], type number),
+				    Keys = Table.SelectColumns(WithShare, {"Document Key", "Order", "Share"}),
+				    Merged = Table.NestedJoin(fnSOFBase(), {"Document Key"}, Keys, {"Document Key"}, "OrderRows", JoinKind.LeftOuter),
+				    Expanded = Table.ExpandTableColumn(Merged, "OrderRows", {"Order", "Share"}, {"DPC", "Share"}),
+				    WithShareFinal = Table.AddColumn(Expanded, "Share Final", each if [Share] = null then 1 else [Share], type number),
+				    WithOblig = Table.AddColumn(WithShareFinal, "Obligation", each [Obligation] * [Share Final], type number),
+				    WithDisb = Table.AddColumn(WithOblig, "Disbursement", each [Disbursement Raw] * [Share Final], type number),
+				    WithCommit = Table.AddColumn(WithDisb, "Commitment", each [Commitment Raw] * [Share Final], type number),
+				    Final = Table.SelectColumns(WithCommit, {"Document", "Document Key", "Commitment Item", "Functional Area", "FA Key", "Account", "Appropriation", "Fund Raw", "FY", "FM", "Commitment", "Disbursement", "Obligation", "UIC", "UIC Key", "DPC"})
+				in
+				    Final
+
+	annotation PBI_ResultType = Table

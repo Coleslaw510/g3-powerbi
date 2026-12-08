@@ -1,0 +1,195 @@
+/// Home for every measure, so the field list stays readable.
+table _Measures
+	lineageTag: f16c717a-513e-537e-a779-c8182750cfd6
+
+	/// Total Distributed Plan, full year.
+	measure TDP = SUM ( Funding[TDP] )
+		formatString: $#,0
+		displayFolder: Funding
+		lineageTag: 6859ad4d-1e5b-5a50-8bbb-fc9ffb9b8699
+
+	/// Authority to Fund the Program, through a date.
+	measure AFP = SUM ( Funding[AFP] )
+		formatString: $#,0
+		displayFolder: Funding
+		lineageTag: 40a70b14-6cb0-55ac-85b9-97822f430ce3
+
+	/// Funding available now.
+	measure Allotment = SUM ( Funding[Allotment] )
+		formatString: $#,0
+		displayFolder: Funding
+		lineageTag: 721e2287-6539-519c-854c-0485e0e067bf
+
+	/// The funding level for the selected view: TDP, AFP or Allotment.
+	measure Level = SWITCH ( [View Label], "AFP", [AFP], "Allotment", [Allotment], [TDP] )
+		formatString: $#,0
+		displayFolder: Funding
+		lineageTag: 22b82dc8-46aa-527a-9545-3796781b19d7
+
+	/// Upcoming commitments. Counted against TDP only.
+	measure Commitments = CALCULATE ( SUM ( Commitments[Amount] ), Commitments[Type] = "Commitment" )
+		formatString: $#,0
+		displayFolder: Execution
+		lineageTag: 742c64a5-a169-5c88-a6e0-57365e564e84
+
+	/// Obligations from the Status of Funds export.
+	measure Obligations = SUM ( SOF[Obligation] )
+		formatString: $#,0
+		displayFolder: Execution
+		lineageTag: b955512f-b5ab-55cc-ab62-6cbc841d3ece
+
+	/// Disbursements from the Status of Funds export.
+	measure Disbursements = SUM ( SOF[Disbursement] )
+		formatString: $#,0
+		displayFolder: Execution
+		lineageTag: f755501b-4f30-565e-a42d-8403bf77de3e
+
+	/// Obligations plus disbursements. Used for spend plans and program pages.
+	measure Spend = [Obligations] + [Disbursements]
+		formatString: $#,0
+		displayFolder: Execution
+		lineageTag: 4612aa85-74f5-5ea9-b344-7adbf3293488
+
+	/// What has been executed under the selected view.
+	measure Execution = IF ( [View Label] = "TDP", [Commitments] + [Spend], [Spend] )
+		formatString: $#,0
+		displayFolder: Execution
+		lineageTag: eb82534a-5af8-5ec3-ba04-fa7b6c2153d7
+
+	/// Funding level minus execution.
+	measure Balance = [Level] - [Execution]
+		formatString: $#,0
+		displayFolder: Execution
+		lineageTag: ca91b95f-2837-581f-a4d0-2f8551bf95b0
+
+	/// Execution as a share of the funding level.
+	measure '% Executed' = DIVIDE ( [Execution], [Level] )
+		formatString: 0.0%
+		displayFolder: Execution
+		lineageTag: f4b36b4c-1fc0-58d8-8b11-4f562d2cb868
+
+	/// The reporting date used for aging and pace.
+	measure 'As Of Date' = TODAY ()
+		formatString: Short Date
+		displayFolder: Pace
+		lineageTag: c9f06ef3-b43b-59ad-a1d6-51480ad8a949
+
+	/// How far through the fiscal year we are.
+	measure 'FY Elapsed %' =
+			VAR s = MIN ( 'FY'[FY Start Date] )
+			VAR e = MAX ( 'FY'[FY End Date] )
+			VAR total = e - s + 1
+			VAR elapsed = MIN ( MAX ( [As Of Date] - s + 1, 0 ), total )
+			RETURN
+			    DIVIDE ( elapsed, total )
+		formatString: 0.0%
+		displayFolder: Pace
+		lineageTag: 215dc24c-4a67-5e41-8c79-e0e35e2f0de2
+
+	/// Compares spend against time elapsed. Commitments are excluded because they can be months out.
+	measure 'Pace Status' =
+			VAR used = DIVIDE ( [Spend], [Level] )
+			VAR expected = [FY Elapsed %]
+			RETURN
+			    SWITCH ( TRUE (),
+			        ISBLANK ( used ) || ISBLANK ( expected ) || [Level] = 0, "n/a",
+			        ABS ( used - expected ) <= 0.05, "On pace",
+			        used > expected, "Over pace",
+			        "Under pace"
+			    )
+		displayFolder: Pace
+		lineageTag: ca36e25f-3bc5-5b32-a87e-dde4b930e5ff
+
+	/// Full-year planned amount.
+	measure Planned = SUM ( SpendPlan[Value] )
+		formatString: $#,0
+		displayFolder: Spend plan
+		lineageTag: 6d25ba95-dd07-5345-8b63-91185465d72e
+
+	/// The latest fiscal month that has actuals.
+	measure 'Current FM' = CALCULATE ( MAX ( SOF[FM] ), REMOVEFILTERS ( 'Fiscal Month' ) )
+		formatString: 0
+		displayFolder: Spend plan
+		lineageTag: 9e83efde-700a-5246-aa78-14a67143a9a9
+
+	/// Plan through the latest month with actuals.
+	measure 'Planned To Date' =
+			VAR cur = [Current FM]
+			RETURN
+			    CALCULATE ( [Planned], 'Fiscal Month'[FM] <= cur )
+		formatString: $#,0
+		displayFolder: Spend plan
+		lineageTag: e91c4e86-b076-58ce-874f-9f571c855e15
+
+	/// Obligations plus disbursements to date.
+	measure 'Actual To Date' = [Spend]
+		formatString: $#,0
+		displayFolder: Spend plan
+		lineageTag: 2f56e5c9-8e72-5a42-8b63-1c0f995e0628
+
+	/// Actual against plan to date. Positive means over plan.
+	measure 'Variance To Date' =
+			VAR p = [Planned To Date]
+			RETURN
+			    DIVIDE ( [Actual To Date] - p, p )
+		formatString: 0.0%
+		displayFolder: Spend plan
+		lineageTag: c9ab665c-2356-5c93-8aa4-aad06b285f1d
+
+	/// Accounts more than 5 percent away from plan to date.
+	measure 'Accounts Off Plan' = COUNTROWS ( FILTER ( VALUES ( Account[Account] ), ABS ( [Variance To Date] ) > 0.05 ) )
+		formatString: #,##0
+		displayFolder: Spend plan
+		lineageTag: 82c533d4-5b20-5645-96a1-cc0258c35e3d
+
+	/// Open unliquidated amount.
+	measure 'Open Amount' = SUM ( FMZ3[Amount Open] )
+		formatString: $#,0
+		displayFolder: Unliquidated
+		lineageTag: 531af052-5635-5635-a120-85a043811a1c
+
+	/// Open documents.
+	measure 'Open Documents' = COUNTROWS ( FMZ3 )
+		formatString: #,##0
+		displayFolder: Unliquidated
+		lineageTag: d25360c8-76fd-5e37-ae49-78aa8c363c38
+
+	/// Open more than 90 days.
+	measure 'Over 90 Days' = CALCULATE ( [Open Amount], FMZ3[Days Open] > 90 )
+		formatString: $#,0
+		displayFolder: Unliquidated
+		lineageTag: b413a731-647c-5686-b32e-7ad1f5d9c59f
+
+	/// Open more than 180 days.
+	measure 'Over 180 Days' = CALCULATE ( [Open Amount], FMZ3[Days Open] > 180 )
+		formatString: $#,0
+		displayFolder: Unliquidated
+		lineageTag: 53c8d82c-a405-503e-8d56-4bafaf0c57b2
+
+	/// Days open on the oldest open document.
+	measure 'Oldest Document Days' = MAX ( FMZ3[Days Open] )
+		formatString: 0
+		displayFolder: Unliquidated
+		lineageTag: 78cb66d9-d511-5ff8-9426-846b49f531b0
+
+	/// Caption for the report header.
+	measure 'As Of Label' = "Data as of " & FORMAT ( [As Of Date], "dd mmm yyyy" )
+		displayFolder: Labels
+		lineageTag: aecaf682-f7bd-5f65-8c03-f44388e9370f
+
+	column Placeholder
+		dataType: string
+		isHidden
+		lineageTag: dbdc459a-12e4-5cb2-8c35-78f124488444
+		summarizeBy: none
+		sourceColumn: Placeholder
+
+	partition _Measures = m
+		mode: import
+		source =
+				let
+				    Final = #table(type table [Placeholder = text], {})
+				in
+				    Final
+
+	annotation PBI_ResultType = Table

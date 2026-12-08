@@ -1,0 +1,66 @@
+/// One row per account. Carries the fund and the program page it feeds.
+table Account
+	lineageTag: 3dba41f9-7871-5e5b-b590-8e51b5a90335
+
+	/// Number of accounts in context.
+	measure 'Account Count' = COUNTROWS ( Account )
+		formatString: #,##0
+		lineageTag: a44df1ae-61e1-5f0c-a95d-15bea0f7f9f5
+
+	/// Account name, e.g. IDT, AT, SCHOOLS.
+	column Account
+		dataType: string
+		lineageTag: 0b0b49bc-df18-5167-b848-79c2581c01a7
+		summarizeBy: none
+		sourceColumn: Account
+
+	column 'Account Key'
+		dataType: string
+		isHidden
+		lineageTag: a5db471a-b9e9-576f-833b-f5e227e4a145
+		summarizeBy: none
+		sourceColumn: Account Key
+
+	/// 206010, 206011, 206510 or Unmapped.
+	column Fund
+		dataType: string
+		lineageTag: d8e4aa61-8592-5534-8cca-ba7e6b9f0045
+		summarizeBy: none
+		sourceColumn: Fund
+
+	/// IDT, AT, Schools, Mob or blank.
+	column Program
+		dataType: string
+		lineageTag: c682266d-8962-5bf3-af19-82bb439f7d86
+		summarizeBy: none
+		sourceColumn: Program
+
+	partition Account = m
+		mode: import
+		source =
+				let
+				    FromAccounts = Table.SelectColumns(Accounts, {"Account"}),
+				    FromFunding = Table.FromColumns({fnPick(fnTable("fundkey"), {"account", "accountname", "acctname", "acct"})}, {"Account"}),
+				    FromDPC = Table.FromColumns({fnPick(fnTable("dpckey"), {"account", "accountname", "acctname", "acct"})}, {"Account"}),
+				    FromPlan = Table.FromColumns({fnPick(fnTable("spkey"), {"account", "accountname", "acctname", "acct"})}, {"Account"}),
+				    All = Table.Combine({FromAccounts, FromFunding, FromDPC, FromPlan}),
+				    Clean = Table.SelectRows(All, each [Account] <> null and Text.Trim(Text.From([Account])) <> ""),
+				    WithKey = Table.AddColumn(Clean, "Account Key", each fnNormAcct([Account]), type text),
+				    Deduped = Table.Distinct(Table.SelectColumns(WithKey, {"Account", "Account Key"}), {"Account Key"}),
+				    WithFund = Table.AddColumn(Deduped, "Fund", each
+				        let k = [Account Key],
+				            hits = Table.SelectRows(fnFundMap(), each [Account Key] = k),
+				            first = if Table.IsEmpty(hits) then null else hits{0}[Fund]
+				        in if first = null then "Unmapped" else first, type text),
+				    WithProgram = Table.AddColumn(WithFund, "Program", each
+				        let k = [Account Key],
+				            hits = Table.SelectRows(fnProgramMap(), each [Account Key] = k),
+				            first = if Table.IsEmpty(hits) then null else hits{0}[Program]
+				        in first, type text),
+				    Kept = Table.SelectColumns(WithProgram, {"Account", "Account Key", "Fund", "Program"}),
+				    Unmapped = #table(type table [Account = text, #"Account Key" = text, Fund = text, Program = text], {{"Unmapped", "UNMAPPED", "Unmapped", null}}),
+				    Final = Table.Combine({Kept, Unmapped})
+				in
+				    Final
+
+	annotation PBI_ResultType = Table

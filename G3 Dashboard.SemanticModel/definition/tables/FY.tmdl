@@ -1,0 +1,49 @@
+/// One row per fiscal year found in the data. October starts a new fiscal year.
+table FY
+	lineageTag: f0463d68-9872-535a-84a6-8fc8891fc6e8
+
+	/// The fiscal year in context.
+	measure 'FY Name' = MAX ( 'FY'[FY Label] )
+		lineageTag: 7810297a-e940-535c-8e34-445d9a8d5477
+
+	/// Fiscal year, four characters, e.g. 2027.
+	column FY
+		dataType: string
+		lineageTag: 807c6d11-8123-5fa5-baa1-1707b90f7745
+		summarizeBy: none
+		sourceColumn: FY
+
+	/// Display label, e.g. FY2027.
+	column 'FY Label'
+		dataType: string
+		lineageTag: 1fd0eab7-bde0-5620-b647-83896a5301c8
+		summarizeBy: none
+		sourceColumn: FY Label
+
+	column 'FY Start Date'
+		dataType: dateTime
+		formatString: Short Date
+		lineageTag: aef0655c-385d-598b-a487-8d2170e04b16
+		summarizeBy: none
+		sourceColumn: FY Start Date
+
+	column 'FY End Date'
+		dataType: dateTime
+		formatString: Short Date
+		lineageTag: 6da27ab2-76fb-5c85-bafa-5d2e047470d8
+		summarizeBy: none
+		sourceColumn: FY End Date
+
+	partition FY = m
+		mode: import
+		source =
+				let
+				    All = List.Combine({Table.Column(SOF, "FY"), Table.Column(Funding, "Fiscal Year"), Table.Column(SpendPlan, "Fiscal Year"), {fnCurrentFY()}}),
+				    Clean = List.Select(All, each _ <> null and Text.Trim(_) <> ""),
+				    Years = List.Distinct(List.Sort(Clean)),
+				    Rows = List.Transform(Years, (y) => [FY = y, #"FY Label" = "FY" & y, #"FY Start Date" = #date(Number.From(y) - 1, 10, 1), #"FY End Date" = #date(Number.From(y), 9, 30)]),
+				    Final = Table.FromRecords(Rows, type table [FY = text, #"FY Label" = text, #"FY Start Date" = date, #"FY End Date" = date])
+				in
+				    Final
+
+	annotation PBI_ResultType = Table

@@ -1,0 +1,126 @@
+/// Checkbook drill down. Commitment rows count toward execution; Obligation rows are for DPC tracking only.
+table 'Commitment Log'
+	lineageTag: 12bf892b-13a2-5d64-84aa-8a7fe3c319ae
+
+	/// Commitment or Obligation.
+	column Type
+		dataType: string
+		lineageTag: 24e21a65-ca87-5902-a7dc-f2871c013459
+		summarizeBy: none
+		sourceColumn: Type
+
+	column 'Entry Type'
+		dataType: string
+		lineageTag: 2cd23ee3-d614-5b34-9d27-b832fe788d78
+		summarizeBy: none
+		sourceColumn: Entry Type
+
+	column DPC
+		dataType: string
+		lineageTag: e7b674e1-d08f-51bf-a75d-4d38920a3b66
+		summarizeBy: none
+		sourceColumn: DPC
+
+	column 'DPC Key'
+		dataType: string
+		isHidden
+		lineageTag: 8ac26001-f743-50e1-9868-932c197b6af8
+		summarizeBy: none
+		sourceColumn: DPC Key
+
+	column Account
+		dataType: string
+		lineageTag: 86353dcd-9452-5c1c-bc82-fb5019c4c371
+		summarizeBy: none
+		sourceColumn: Account
+
+	/// Sign corrected so each entry type reads positive.
+	column Amount
+		dataType: double
+		formatString: $#,0.00
+		lineageTag: 8d704d9e-4a51-5826-b061-27e8cc0e0b71
+		summarizeBy: sum
+		sourceColumn: Amount Signed
+
+	column SDN
+		dataType: string
+		lineageTag: 2a43f2bd-0985-5cac-b624-be4080f1a9b7
+		summarizeBy: none
+		sourceColumn: SDN
+
+	column 'Fund Raw'
+		dataType: string
+		lineageTag: 645381db-1882-56aa-b65e-9a41c85b7911
+		summarizeBy: none
+		sourceColumn: Fund Raw
+
+	column 'Pay Group'
+		dataType: string
+		lineageTag: 9f5dbfd7-16e9-571e-adc8-a12ba6f6fb60
+		summarizeBy: none
+		sourceColumn: Pay Group
+
+	column UIC
+		dataType: string
+		lineageTag: cf639ea9-6167-5444-9ff9-bc0c3aa48e2e
+		summarizeBy: none
+		sourceColumn: UIC
+
+	column 'UIC Key'
+		dataType: string
+		isHidden
+		lineageTag: b520801d-772d-5702-8109-bf3a1c57a26f
+		summarizeBy: none
+		sourceColumn: UIC Key
+
+	column 'Journal Date'
+		dataType: string
+		lineageTag: 99bdc733-ea94-590f-87f0-856ad3ceae86
+		summarizeBy: none
+		sourceColumn: Journal Date
+
+	partition 'Commitment Log' = m
+		mode: import
+		source =
+				let
+				    T = fnTable("commit"),
+				    Entry = fnPick(T, {"entrytype"}),
+				    Amount = fnPick(T, {"amount"}),
+				    Io = fnPick(T, {"internalorder", "dpc"}),
+				    Pg = fnPick(T, {"paygroup", "paygrp"}),
+				    Fa = fnPick(T, {"functionalarea", "functionalareafarea", "farea"}),
+				    Acct = fnPick(T, {"account", "accountname", "acctname", "acct"}),
+				    Sdn = fnPick(T, {"sdn"}),
+				    Fund = fnPick(T, {"fund"}),
+				    Uic = fnPick(T, {"uic", "unitidentificationcodeuic", "unitidentificationcode"}),
+				    Jd = fnPick(T, {"journaldate"}),
+				    Raw = Table.FromColumns({Entry, Amount, Io, Pg, Fa, Acct, Sdn, Fund, Uic, Jd},
+				        {"Entry Type", "Amount", "DPC", "Pay Group", "Functional Area", "Report Account", "SDN", "Fund Raw", "UIC", "Journal Date"}),
+				    Typed = Table.AddColumn(Raw, "Type", each
+				        if [Entry Type] = null then null
+				        else if Text.Contains(Text.Lower(Text.From([Entry Type])), "commit") then "Commitment"
+				        else if Text.Contains(Text.Lower(Text.From([Entry Type])), "oblig") then "Obligation"
+				        else null, type text),
+				    Kept = Table.SelectRows(Typed, each [Type] <> null),
+				    WithAmounts = Table.TransformColumns(Kept, {{"Amount", each fnAmount(_), type number}}),
+				    WithDPCKey = Table.AddColumn(WithAmounts, "DPC Key", each fnNormFA([DPC]), type text),
+				    KeptRows = Table.SelectRows(WithDPCKey, each not List.Contains(fnExcludedDPC(), [DPC Key])),
+				    NetByType = Table.Group(KeptRows, {"Type"}, {{"Net", each List.Sum(List.RemoveNulls([Amount])), type number}}),
+				    WithNet = Table.Join(KeptRows, "Type", NetByType, "Type", JoinKind.Inner),
+				    Signed = Table.AddColumn(WithNet, "Amount Signed", each if [Amount] = null then null else if [Net] < 0 then -[Amount] else [Amount], type number),
+				    WithFAKey = Table.AddColumn(Signed, "FA Key", each fnNormFA([Functional Area]), type text),
+				    WithAcct = Table.AddColumn(WithFAKey, "Account", each
+				        let dk = [DPC Key], fa = [FA Key],
+				            byDpc = Table.SelectRows(DPC, each [DPC Key] = dk),
+				            byFa = Table.SelectRows(Accounts, each [FA Key] = fa)
+				        in
+				            if not Table.IsEmpty(byDpc) and byDpc{0}[Account] <> null then byDpc{0}[Account]
+				            else if not Table.IsEmpty(byFa) then byFa{0}[Account]
+				            else if [Report Account] <> null and Text.Trim(Text.From([Report Account])) <> "" then Text.From([Report Account])
+				            else "Unmapped", type text),
+				    WithUicKey = Table.AddColumn(WithAcct, "UIC Key", each fnUnitKey([UIC]), type text),
+				    Final = Table.SelectColumns(WithUicKey, {"Type", "Entry Type", "DPC", "DPC Key", "Account", "Amount Signed", "SDN", "Fund Raw", "Pay Group", "UIC", "UIC Key", "Journal Date"})
+				in
+				    Final
+
+	annotation PBI_ResultType = Table
