@@ -19,6 +19,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import theme
+import install_page
 
 T = theme.TOKENS
 
@@ -34,7 +35,7 @@ PAGES = [
 ]
 
 STEPS = [
-    ("Unzip it", "You get a folder with <code>G3 Dashboard.pbip</code> and the report and model beside it."),
+    ("Install it", "Click <b>Install the project</b>, pick an empty folder, and wait for the bar to finish. No zip, nothing to unzip."),
     ("Open the project", "Double-click <code>G3 Dashboard.pbip</code>. Power BI Desktop opens it as a project, not a .pbix."),
     ("Point it at your data", "Transform data &rarr; Manage parameters &rarr; <code>SourceFolder</code> &rarr; the folder with your GFEBS exports."),
     ("Refresh", "Everything populates. Set a scheduled refresh in the workspace and it stays current."),
@@ -147,7 +148,7 @@ def human_size(n):
     return f"{max(1, round(n / 1024))} KB"
 
 
-def build(sha, size_bytes, built_at=None):
+def build(sha, size_bytes, count=0, total_bytes=0, built_at=None):
     short = sha[:7] if sha and sha != "dev" else "dev"
     when = built_at or datetime.date.today().strftime("%d %b %Y")
     stamp = f"{when} · {short}" if short != "dev" else "local build"
@@ -182,24 +183,31 @@ def build(sha, size_bytes, built_at=None):
     <p class="lede">Status of Funds, Spend Plans, Unliquidated and the four program pages — as a
       Power BI Project that reads your GFEBS exports and refreshes itself.</p>
     <div class="actions">
-      <a class="btn primary" href="g3-powerbi.zip?v={short}" download>
+      <a class="btn primary" href="install.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+        </svg>
+        Install the project
+      </a>
+      <a class="btn ghost" href="g3-powerbi.zip?v={short}" download>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
           <path d="M7 10l5 5 5-5"/><path d="M12 15V3"/>
         </svg>
-        Download the project
+        Download .zip
       </a>
-      <a class="btn ghost" href="{REPO}">View source</a>
     </div>
-    <p class="meta"><b>g3-powerbi.zip</b> · {human_size(size_bytes)} · 8 pages · built {stamp}</p>
+    <p class="meta"><b>No zip needed</b> · {count} files · {human_size(total_bytes)} ·
+       or {human_size(size_bytes)} zipped · 8 pages · built {stamp}</p>
   </section>
 
   <section class="grid g3">
     <div class="card tile">
       <h3>The project</h3>
-      <p>A PBIP: report and semantic model as text, not a .pbix binary. Unzip and open
-         <code>G3 Dashboard.pbip</code>.</p>
+      <p>A PBIP: report and semantic model as text, not a .pbix binary. Install it into a folder
+         and open <code>G3 Dashboard.pbip</code>.</p>
     </div>
     <div class="card tile">
       <h3>The data</h3>
@@ -269,14 +277,19 @@ def main():
     if os.path.exists(preview):
         shutil.copyfile(preview, os.path.join(out, "preview.png"))
 
-    page = build(args.sha, size)
+    manifest, total = install_page.stage(out)
+    with open(os.path.join(out, "install.html"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(install_page.page(CSS, T, manifest, args.sha))
+
+    page = build(args.sha, size, len(manifest), total)
     with open(os.path.join(out, "index.html"), "w", encoding="utf-8", newline="\n") as fh:
         fh.write(page)
 
     # Stop Pages running the output through Jekyll.
     open(os.path.join(out, ".nojekyll"), "w").close()
 
-    print(f"site: {out} ({human_size(size) if size else 'no zip'}, sha {args.sha[:7]})")
+    print(f"site: {out} ({len(manifest)} files, {human_size(total)} to install; "
+          f"{human_size(size) if size else 'no zip'}; sha {args.sha[:7]})")
 
 
 if __name__ == "__main__":

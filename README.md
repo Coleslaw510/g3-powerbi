@@ -13,9 +13,20 @@ that live in git and can be deployed, rather than a `.pbix` binary.
 **[coleslaw510.github.io/g3-powerbi](https://coleslaw510.github.io/g3-powerbi/)** — the
 download page. One button, always the current build.
 
-The zip behind it is rebuilt on every push and served from the same site, so the
-link never goes stale and never needs to be re-sent. If you want the file
-directly: [g3-powerbi.zip](https://coleslaw510.github.io/g3-powerbi/g3-powerbi.zip).
+The button opens an **installer** rather than a zip: you pick an empty folder and
+the page writes the project into it file by file, through the browser's File
+System Access API. That is deliberate — networks that block compressed downloads
+have nothing to block, because no archive is ever transferred. Edge or Chrome
+only; Firefox and Safari cannot write folders.
+
+If zips are allowed where you are, there is also
+[g3-powerbi.zip](https://coleslaw510.github.io/g3-powerbi/g3-powerbi.zip). Both
+are rebuilt on every push and served from the same site, so a link never goes
+stale and never needs to be re-sent.
+
+There is no `.pbix`. A `.pbix` can only be written by Power BI Desktop, so the
+project ships as a PBIP — the same report, as text. Open it once and
+*File → Save As* gives you a `.pbix` if you would rather carry one file around.
 
 ![All eight pages](docs/preview.png)
 
