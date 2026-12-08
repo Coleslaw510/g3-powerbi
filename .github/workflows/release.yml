@@ -1,0 +1,67 @@
+name: release
+
+# Rebuilds the project, checks it, and replaces the zip attached to the
+# "Latest build" release. One permanent download link, always current:
+#
+#   https://github.com/<owner>/g3-powerbi/releases/latest/download/g3-powerbi.zip
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install validator dependencies
+        run: pip install jsonschema
+
+      - name: Rebuild from source
+        run: python3 tools/build.py
+
+      - name: Fail if the committed files are stale
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::Generated files are out of date. Run tools/build.py and commit the result."
+            git status --short
+            exit 1
+          fi
+
+      - name: Validate
+        run: python3 tools/validate.py
+
+      - name: Package
+        run: git archive --format=zip --prefix=g3-powerbi/ HEAD -o g3-powerbi.zip
+
+      - name: Publish to the rolling release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build
+          name: Latest build
+          body: |
+            The current G3 Dashboard Power BI Project.
+
+            **Download `g3-powerbi.zip`, unzip it, and open `G3 Dashboard.pbip`.**
+
+            Then set **Transform data → Manage parameters → SourceFolder** to the
+            folder holding your GFEBS exports and refresh. `sample-data/` inside
+            the zip has the fictional workbooks if you want a dry run first.
+
+            Rebuilt automatically from the source on every push.
+          files: g3-powerbi.zip
+          make_latest: true
+          fail_on_unmatched_files: true

@@ -1,0 +1,5 @@
+# Keep generated text files byte-identical across platforms so the build check
+# in CI does not fail on line endings.
+* text=auto eol=lf
+*.xlsx binary
+*.png binary

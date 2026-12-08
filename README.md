@@ -8,6 +8,15 @@ report rebuilds itself.
 This is a **PBIP** (Power BI Project): a text-based report and semantic model
 that live in git and can be deployed, rather than a `.pbix` binary.
 
+## Download
+
+**[Download the latest build](https://github.com/Coleslaw510/g3-powerbi/releases/latest/download/g3-powerbi.zip)** —
+one link that always serves the current version. Unzip it, open
+`G3 Dashboard.pbip`.
+
+The zip is rebuilt and re-attached to the release automatically on every push,
+so the link never goes stale and never needs to be re-sent.
+
 ![All eight pages](docs/preview.png)
 
 ## Quick start
