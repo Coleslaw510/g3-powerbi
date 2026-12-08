@@ -10,12 +10,12 @@ that live in git and can be deployed, rather than a `.pbix` binary.
 
 ## Download
 
-**[Download the latest build](https://github.com/Coleslaw510/g3-powerbi/releases/latest/download/g3-powerbi.zip)** —
-one link that always serves the current version. Unzip it, open
-`G3 Dashboard.pbip`.
+**[coleslaw510.github.io/g3-powerbi](https://coleslaw510.github.io/g3-powerbi/)** — the
+download page. One button, always the current build.
 
-The zip is rebuilt and re-attached to the release automatically on every push,
-so the link never goes stale and never needs to be re-sent.
+The zip behind it is rebuilt on every push and served from the same site, so the
+link never goes stale and never needs to be re-sent. If you want the file
+directly: [g3-powerbi.zip](https://coleslaw510.github.io/g3-powerbi/g3-powerbi.zip).
 
 ![All eight pages](docs/preview.png)
 
