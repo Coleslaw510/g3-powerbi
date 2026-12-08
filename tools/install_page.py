@@ -72,9 +72,10 @@ def human_size(n):
 SCRIPT = r"""
 const MANIFEST = window.MANIFEST || [];
 const $ = (id) => document.getElementById(id);
+const WAITS = [0, 400, 1200, 3000];
 let busy = false;
 
-function totalBytes(list) { return list.reduce((a, f) => a + f.n, 0); }
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function say(text, cls) {
   const el = $('status');
@@ -87,30 +88,48 @@ function progress(done, of) {
   $('bar').style.width = (of ? (done / of) * 100 : 0) + '%';
 }
 
+/* Pages sits behind a CDN, and 175 rapid requests occasionally earn a 503 or a
+   dropped connection. A missing file means a project that will not open, so
+   every fetch gets a few attempts with a widening gap before it is called a
+   failure. */
 async function fetchFile(path) {
-  const res = await fetch('project/' + encodeURI(path), {cache: 'no-store'});
-  if (!res.ok) throw new Error(path + ' — HTTP ' + res.status);
-  return res.blob();
+  let last = 'failed';
+  for (const ms of WAITS) {
+    if (ms) await wait(ms);
+    try {
+      const res = await fetch('project/' + encodeURI(path), {cache: 'no-store'});
+      if (res.ok) return await res.blob();
+      last = 'HTTP ' + res.status;
+      if (res.status !== 429 && res.status < 500) break;  /* 404 will not heal */
+    } catch (err) {
+      last = err && err.message ? err.message : String(err);
+    }
+  }
+  throw new Error(last);
 }
 
-/* Walks the manifest and writes every file into `root`, creating folders as it
-   goes. `root` is either a real FileSystemDirectoryHandle or the mock below. */
-async function writeAll(root, onStep) {
-  let done = 0;
+async function put(root, entry) {
+  const parts = entry.p.split('/');
+  let dir = root;
+  for (const seg of parts.slice(0, -1)) {
+    dir = await dir.getDirectoryHandle(seg, {create: true});
+  }
+  const handle = await dir.getFileHandle(parts[parts.length - 1], {create: true});
+  const writable = await handle.createWritable();
+  await writable.write(await fetchFile(entry.p));
+  await writable.close();
+}
+
+/* Walks the entries and writes each into `root`, creating folders as it goes.
+   `root` is either a real FileSystemDirectoryHandle or the mock below. */
+async function writeAll(root, entries, onStep) {
   const failed = [];
-  for (const entry of MANIFEST) {
+  let done = 0;
+  for (const entry of entries) {
     try {
-      const parts = entry.p.split('/');
-      let dir = root;
-      for (const seg of parts.slice(0, -1)) {
-        dir = await dir.getDirectoryHandle(seg, {create: true});
-      }
-      const handle = await dir.getFileHandle(parts[parts.length - 1], {create: true});
-      const writable = await handle.createWritable();
-      await writable.write(await fetchFile(entry.p));
-      await writable.close();
+      await put(root, entry);
     } catch (err) {
-      failed.push(entry.p + ': ' + (err && err.message ? err.message : err));
+      failed.push({entry: entry, why: err && err.message ? err.message : String(err)});
     }
     done += 1;
     if (onStep) onStep(done, failed);
@@ -144,12 +163,15 @@ function mockRoot() {
 
 async function selftest() {
   const {root, written} = mockRoot();
-  const failed = await writeAll(root);
+  let failed = await writeAll(root, MANIFEST);
+  if (failed.length) {
+    failed = await writeAll(root, failed.map((f) => f.entry));
+  }
   const bytes = [...written.values()].reduce((a, b) => a + b, 0);
   const ok = failed.length === 0 && written.size === MANIFEST.length;
   const report = (ok ? 'SELFTEST OK ' : 'SELFTEST FAIL ') +
     written.size + ' files, ' + bytes + ' bytes, ' + failed.length + ' failed' +
-    (failed.length ? ' :: ' + failed.slice(0, 3).join(' | ') : '');
+    (failed.length ? ' :: ' + failed.slice(0, 3).map((f) => f.entry.p + ' ' + f.why).join(' | ') : '');
   document.title = report;
   say(report);
   document.body.setAttribute('data-selftest', report);
@@ -175,15 +197,23 @@ async function run() {
   say('Writing ' + MANIFEST.length + ' files…');
   progress(0, MANIFEST.length);
 
-  const failed = await writeAll(root, (done) => {
+  const step = (done) => {
     progress(done, MANIFEST.length);
     if (done % 10 === 0) say('Writing… ' + done + ' of ' + MANIFEST.length);
-  });
+  };
+
+  let failed = await writeAll(root, MANIFEST, step);
+  if (failed.length) {
+    say('Retrying ' + failed.length + ' file' + (failed.length === 1 ? '' : 's') + '…');
+    failed = await writeAll(root, failed.map((f) => f.entry), step);
+  }
 
   busy = false;
   $('go').disabled = false;
   if (failed.length) {
-    say(failed.length + ' files could not be written. First: ' + failed[0], 'bad');
+    say(failed.length + ' file' + (failed.length === 1 ? '' : 's') +
+        ' could not be written — ' + failed[0].entry.p + ' (' + failed[0].why + '). Run it again; ' +
+        'the rest is already in place.', 'bad');
     return;
   }
   $('done').hidden = false;
