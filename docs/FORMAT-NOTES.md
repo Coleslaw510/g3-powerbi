@@ -162,3 +162,21 @@ displayFolder, description via `///`.
   capture the outer row value in a `let` first.
 - Duplicate `let` variable names in one expression are an error.
 - `Text.Select(s, {"0".."9"})` is the digit filter idiom.
+
+## Corrections found by opening the project in Desktop
+
+**TMDL has no `//` comment line type.** Only `///` descriptions are understood.
+A `//` line anywhere in a `.tmdl` file fails the whole model load with
+`Parsing error type - InvalidLineType / Unexpected line type: Other!`. Comments
+in the source M are therefore dropped when emitting, and `emit_tmdl.sanitize`
+strips any that survive.
+
+**Indent expression bodies with tabs.** TMDL resolves nesting by indentation, so
+a body indented with four spaces sits at the same depth as a depth-1 property if
+the parser counts a tab as four columns. Every expression body is emitted at two
+tabs plus its own relative indentation.
+
+**A named expression cannot hold a table.** Helper queries that are not tables
+(`RawSheets`, `CurrentFY`, `FundMap`, `ProgramMap`, `ExcludedDPC`, `SOF Base`)
+are emitted as zero-argument functions, `expression fnX = () => ...`, and their
+references rewritten to `fnX()`.

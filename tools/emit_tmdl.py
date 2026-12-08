@@ -114,38 +114,47 @@ def model_tmdl(name, tables, query_order):
 # --------------------------------------------------------------------------
 # expressions.tmdl
 # --------------------------------------------------------------------------
-def expressions_tmdl():
-    chunks = []
+def expression_block(name, code):
+    """One `expression` declaration.
 
-    # Source folder parameter first so the query order reads naturally.
-    chunks.append(
-        "// Folder holding the source workbooks. Change this in\n"
-        "// Transform data > Manage parameters, or point it at a SharePoint site.\n"
-        f'expression SourceFolder = "{m_code.SOURCE_FOLDER.replace(chr(34), chr(34) * 2)}" meta '
+    TMDL decides nesting by indentation, so the body must sit deeper than the
+    depth-1 properties. The signature stays on the `=` line and everything after
+    it is indented by two tabs, which is also how the partition `source` blocks
+    are written.
+    """
+    lines = code.lstrip().splitlines()
+    head, rest = lines[0], lines[1:]
+    block = f"expression {q(name)} = {head}"
+    if any(line.strip() for line in rest):
+        block += "\n" + indent_block("\n".join(rest), 2)
+    return block
+
+
+def expressions_tmdl():
+    chunks = [
+        # The folder parameter is single-line, so its properties sit at depth 1
+        # rather than being part of an indented body.
+        f'expression SourceFolder = '
+        f'"{m_code.SOURCE_FOLDER.replace(chr(34), chr(34) * 2)}" meta '
         '[IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]\n'
         f"\tlineageTag: {gid('expr', 'SourceFolder')}\n"
         "\n"
         "\tannotation PBI_NavigationStepName = Navigation\n"
         "\n"
         "\tannotation PBI_ResultType = Text"
-    )
+    ]
 
     # Shared helper functions (fnToken, fnAmount, ...).
     for name, body in m_code.HELPERS.items():
-        comments, code = split_comment(body)
-        code = rewrite_refs(code)
-        head = "\n".join(comments)
-        block = (head + "\n" if head else "") + f"expression {q(name)} = {code.lstrip()}"
-        chunks.append(block)
+        _, code = split_comment(body)
+        chunks.append(expression_block(name, rewrite_refs(code)))
 
     # Helper queries promoted to zero-argument functions.
     for query, fn in HELPER_EXPRS.items():
-        comments, code = split_comment(m_code.QUERIES[query])
-        code = rewrite_refs(code)
-        head = "\n".join(comments)
-        body = indent_block(code, 2)
-        block = (head + "\n" if head else "") + f"expression {q(fn)} = () =>\n{body}"
-        chunks.append(block)
+        _, code = split_comment(m_code.QUERIES[query])
+        # A named expression must hold a scalar or a function; a bare table
+        # value is not a legal model expression, so these get a lambda.
+        chunks.append(expression_block(fn, "() =>\n" + rewrite_refs(code)))
 
     return "\n\n".join(chunks) + "\n"
 
@@ -285,7 +294,18 @@ def emit(root, model_name="G3 Dashboard"):
 
     written = []
 
+    def sanitize(text):
+        """TMDL has no // comment line type; only /// descriptions."""
+        kept = []
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("//") and not stripped.startswith("///"):
+                continue
+            kept.append(line)
+        return "\n".join(kept).rstrip() + "\n"
+
     def put(rel_path, text):
+        text = sanitize(text)
         path = os.path.join(definition, rel_path)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
