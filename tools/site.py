@@ -35,7 +35,7 @@ PAGES = [
 ]
 
 STEPS = [
-    ("Install it", "Click <b>Install the project</b>, pick an empty folder, and wait for the bar to finish. No zip, nothing to unzip."),
+    ("Install it", "Click Install the project, pick an empty folder, and wait for the bar to finish. No zip, nothing to unzip."),
     ("Open the project", "Double-click <code>G3 Dashboard.pbip</code>. Power BI Desktop opens it as a project, not a .pbix."),
     ("Point it at your data", "Transform data &rarr; Manage parameters &rarr; <code>SourceFolder</code> &rarr; the folder with your GFEBS exports."),
     ("Refresh", "Everything populates. Set a scheduled refresh in the workspace and it stays current."),
