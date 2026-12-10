@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>G3 pipeline test harness</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+body{
+  margin:0;background:#F4F6FA;color:#0F172A;
+  font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,Helvetica,Arial,sans-serif;
+  font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1040px;margin:0 auto;padding:26px 20px 60px}
+a{color:#2563EB;text-decoration:none}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em}
+code{background:#EEF2F7;border:1px solid #E2E8F0;border-radius:5px;padding:1px 5px}
+.card{background:#fff;border:1px solid #E2E8F0;border-radius:12px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+.brand{display:flex;align-items:baseline;gap:10px}
+.mark{font-size:24px;font-weight:700;color:#1E3A8A;letter-spacing:-.02em}
+.sub{font-size:9px;font-weight:700;letter-spacing:.14em;color:#94A3B8}
+.pill{font-size:11px;font-weight:600;color:#1D4ED8;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:999px;padding:4px 11px;white-space:nowrap}
+
+.drop{
+  padding:30px;text-align:center;border:2px dashed #CBD5E1;border-radius:12px;background:#fff;
+  transition:border-color .15s,background .15s;
+}
+.drop.hot{border-color:#2563EB;background:#F8FBFF}
+.drop h2{margin:0 0 6px;font-size:17px}
+.drop p{margin:0;color:#64748B;font-size:13.5px}
+.actions{display:flex;gap:10px;justify-content:center;margin-top:16px;flex-wrap:wrap}
+.btn{
+  display:inline-flex;align-items:center;gap:8px;border-radius:9px;padding:10px 18px;
+  font-size:14px;font-weight:600;border:1px solid transparent;cursor:pointer;font-family:inherit;
+}
+.primary{background:#1E3A8A;color:#fff}
+.primary:hover{background:#2563EB}
+.ghost{background:#fff;color:#0F172A;border-color:#E2E8F0}
+.ghost:hover{background:#F1F5F9}
+
+.status{margin-top:14px;font-size:13.5px;color:#64748B}
+.status.ok{color:#047857;font-weight:600}
+.status.bad{color:#B91C1C;font-weight:600}
+
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}
+.kpi{padding:16px 18px}
+.kpi .label{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#94A3B8}
+.kpi .value{font-size:26px;font-weight:700;color:#1E3A8A;letter-spacing:-.02em;margin-top:4px}
+.kpi .note{font-size:12px;color:#64748B;margin-top:2px}
+
+.grid{display:grid;grid-template-columns:1.25fr .75fr;gap:12px;margin-top:12px}
+.panel{padding:18px 20px}
+.panel h3{margin:0 0 4px;font-size:13px;font-weight:700}
+.panel .hint{margin:0 0 14px;font-size:12.5px;color:#94A3B8}
+
+.bars{display:flex;flex-direction:column;gap:9px}
+.bar-row{display:grid;grid-template-columns:130px 1fr 78px;align-items:center;gap:10px;font-size:13px}
+.bar-row .name{color:#334155;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.track{background:#F1F5F9;border-radius:5px;height:16px;overflow:hidden}
+.fill{background:#1E3A8A;height:100%;border-radius:5px;min-width:2px}
+.fill.alt{background:#2563EB}
+.bar-row .val{text-align:right;font-variant-numeric:tabular-nums;color:#0F172A;font-weight:600}
+
+.cols{display:flex;flex-direction:column;gap:6px;font-size:13px}
+.col{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #F1F5F9}
+.col:last-child{border-bottom:0}
+.col .type{color:#94A3B8;font-size:12px}
+
+table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px}
+th{text-align:left;font-weight:700;color:#64748B;padding:6px 8px;border-bottom:1px solid #E2E8F0;white-space:nowrap}
+td{padding:6px 8px;border-bottom:1px solid #F8FAFC;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+
+pre{background:#0F172A;color:#E2E8F0;border-radius:10px;padding:14px 16px;overflow:auto;font-size:12px;line-height:1.5}
+.err{border-left:3px solid #DC2626;background:#FEF2F2;padding:12px 14px;border-radius:8px;font-size:13px;color:#7F1D1D;margin-top:14px}
+.hidden{display:none}
+footer{margin-top:26px;text-align:center;font-size:12.5px;color:#94A3B8}
+@media(max-width:820px){.kpis{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="brand"><span class="mark">G3</span><span class="sub">PIPELINE TEST</span></div>
+    <span class="pill">Power BI &rarr; JSON &rarr; HTML</span>
+  </header>
+
+  <section class="card drop" id="drop">
+    <h2>Drop the file the flow produced</h2>
+    <p>Power Automate writes <code>dashboard.json</code>. Drag it here, or open it.</p>
+    <div class="actions">
+      <button class="btn primary" id="pick" type="button">Open dashboard.json</button>
+      <button class="btn ghost" id="sample" type="button">Load sample instead</button>
+      <input type="file" id="file" accept=".json,application/json" class="hidden">
+    </div>
+    <div class="status" id="status">Nothing loaded yet.</div>
+    <div class="err hidden" id="error"></div>
+  </section>
+
+  <section class="kpis hidden" id="kpis">
+    <div class="card kpi"><div class="label">Rows</div><div class="value" id="kRows">—</div><div class="note">returned by the query</div></div>
+    <div class="card kpi"><div class="label">Total</div><div class="value" id="kTotal">—</div><div class="note" id="kTotalNote">sum of the measure</div></div>
+    <div class="card kpi"><div class="label">Accounts</div><div class="value" id="kDims">—</div><div class="note" id="kDimNote">distinct values</div></div>
+    <div class="card kpi"><div class="label">Written</div><div class="value" id="kWhen" style="font-size:15px">—</div><div class="note">file timestamp</div></div>
+  </section>
+
+  <section class="grid hidden" id="panels">
+    <div class="card panel">
+      <h3 id="chartTitle">Top values</h3>
+      <p class="hint" id="chartHint">Largest first, from the numeric column.</p>
+      <div class="bars" id="bars"></div>
+    </div>
+    <div class="card panel">
+      <h3>Columns found</h3>
+      <p class="hint">What the HTML can see in the snapshot.</p>
+      <div class="cols" id="cols"></div>
+    </div>
+  </section>
+
+  <section class="card panel hidden" id="tablePanel" style="margin-top:12px">
+    <h3>First rows</h3>
+    <p class="hint">A sanity check that the numbers look like the report.</p>
+    <div style="overflow:auto"><table id="preview"></table></div>
+  </section>
+
+  <section class="card panel hidden" id="shapePanel" style="margin-top:12px">
+    <h3>Raw shape</h3>
+    <p class="hint">This is what the flow wrote. The DAX that produced it:</p>
+    <pre id="dax"></pre>
+  </section>
+
+  <footer>
+    Test harness for the Power BI &rarr; Power Automate &rarr; HTML pipeline.
+  </footer>
+
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2});
+const DAX = 'EVALUATE\nSUMMARIZECOLUMNS(\n    TestData[Account],\n    TestData[Program],\n    "Amount", SUM(TestData[Amount])\n)';
+
+const SAMPLE = {
+  firstTableRows: [
+    {Account: 'IDT-01', Program: 'IDT', Amount: 124500.5},
+    {Account: 'IDT-02', Program: 'IDT', Amount: 88210},
+    {Account: 'AT-01', Program: 'AT', Amount: 143900},
+    {Account: 'SCH-04', Program: 'Schools', Amount: 64120.25},
+    {Account: 'MOB-07', Program: 'Mob', Amount: 21075},
+    {Account: 'IDT-05', Program: 'IDT', Amount: 33640}
+  ]
+};
+
+function fail(msg, detail) {
+  $('status').textContent = 'That is not the shape we expect.';
+  $('status').className = 'status bad';
+  $('error').className = 'err';
+  $('error').innerHTML = msg + (detail ? '<br><br><span class="mono">' + detail + '</span>' : '');
+  $('kpis').classList.add('hidden');
+  $('panels').classList.add('hidden');
+  $('tablePanel').classList.add('hidden');
+  $('shapePanel').classList.add('hidden');
+}
+
+function rowsFrom(json) {
+  if (Array.isArray(json)) return json;
+  if (json && Array.isArray(json.firstTableRows)) return json.firstTableRows;
+  if (json && Array.isArray(json.results) && json.results[0] && Array.isArray(json.results[0].tables)) {
+    return json.results[0].tables[0].rows || [];
+  }
+  if (json && Array.isArray(json.rows)) return json.rows;
+  return null;
+}
+
+/* Strict on purpose: stripping non-digits turns "IDT-01" into -1 and makes
+   every text column look like a measure. Only a value that is entirely a
+   number, optionally with $ and thousands separators, counts. */
+function num(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
+  if (typeof v !== 'string') return NaN;
+  const s = v.trim().replace(/^\$/, '').replace(/,/g, '');
+  if (!s || !/^-?\d+(\.\d+)?$/.test(s)) return NaN;
+  return Number(s);
+}
+
+function isNumericColumn(rows, key) {
+  const vals = rows.map((r) => r[key]).filter((v) => v !== null && v !== undefined && v !== '');
+  return vals.length > 0 && vals.every((v) => Number.isFinite(num(v)));
+}
+
+function render(json, label, when) {
+  const rows = rowsFrom(json);
+  if (!rows) {
+    return fail('No rows found. The page looks for <code>firstTableRows</code>, which is what the ' +
+      'Power BI connector returns, or a plain array.', 'keys: ' + Object.keys(json || {}).join(', '));
+  }
+  if (!rows.length) return fail('The query returned zero rows. Check the DAX and that the dataset has refreshed.');
+
+  const keys = Object.keys(rows[0]);
+  const numeric = keys.filter((k) => isNumericColumn(rows, k));
+  const dims = keys.filter((k) => !numeric.includes(k));
+  const measure = numeric[0];
+  if (!measure) return fail('No numeric column found, so there is nothing to total.', 'columns: ' + keys.join(', '));
+
+  const dim = dims[0] || null;
+  const total = rows.reduce((a, r) => a + (num(r[measure]) || 0), 0);
+
+  $('kRows').textContent = fmt.format(rows.length);
+  $('kTotal').textContent = fmt.format(Math.round(total));
+  $('kTotalNote').textContent = measure;
+  $('kDims').textContent = dim ? fmt.format(new Set(rows.map((r) => r[dim])).size) : '—';
+  $('kDimNote').textContent = dim ? 'distinct ' + dim : 'no dimension column';
+  $('kWhen').textContent = when || 'unknown';
+
+  $('status').textContent = 'Loaded ' + label + ' — ' + rows.length + ' rows, ' + keys.length + ' columns.';
+  $('status').className = 'status ok';
+  $('error').classList.add('hidden');
+
+  // chart
+  const groups = new Map();
+  for (const r of rows) {
+    const key = dim ? String(r[dim]) : 'All';
+    groups.set(key, (groups.get(key) || 0) + (num(r[measure]) || 0));
+  }
+  const top = [...groups.entries()].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 8);
+  const max = Math.max(...top.map((e) => Math.abs(e[1])), 1);
+  $('chartTitle').textContent = dim ? 'Largest ' + dim + ' groups' : 'Total';
+  $('chartHint').textContent = 'Summed by ' + measure + ', largest first.';
+  $('bars').innerHTML = top.map(([k, v], i) =>
+    '<div class="bar-row"><div class="name" title="' + k.replace(/"/g, '&quot;') + '">' + k + '</div>' +
+    '<div class="track"><div class="fill' + (i % 2 ? ' alt' : '') + '" style="width:' +
+    Math.max(2, (Math.abs(v) / max) * 100) + '%"></div></div>' +
+    '<div class="val">' + fmt.format(Math.round(v)) + '</div></div>'
+  ).join('');
+
+  // columns
+  $('cols').innerHTML = keys.map((k) => {
+    const isNum = numeric.includes(k);
+    return '<div class="col"><span>' + k + '</span><span class="type">' +
+      (isNum ? 'number' : 'text') + '</span></div>';
+  }).join('');
+
+  // preview
+  const head = '<tr>' + keys.map((k) => '<th' + (numeric.includes(k) ? ' class="num"' : '') + '>' + k + '</th>').join('') + '</tr>';
+  const body = rows.slice(0, 10).map((r) =>
+    '<tr>' + keys.map((k) => {
+      const v = r[k];
+      const isNum = numeric.includes(k) && Number.isFinite(num(v));
+      return '<td' + (isNum ? ' class="num"' : '') + '>' + (isNum ? fmt.format(num(v)) : (v === null ? '' : String(v))) + '</td>';
+    }).join('') + '</tr>'
+  ).join('');
+  $('preview').innerHTML = head + body;
+
+  $('dax').textContent = DAX;
+  $('kpis').classList.remove('hidden');
+  $('panels').classList.remove('hidden');
+  $('tablePanel').classList.remove('hidden');
+  $('shapePanel').classList.remove('hidden');
+}
+
+function loadText(text, label, when) {
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch (err) {
+    return fail('That file is not valid JSON.', String(err.message || err).slice(0, 200));
+  }
+  render(json, label, when);
+}
+
+function readFile(file) {
+  if (!file) return;
+  const when = file.lastModified ? new Date(file.lastModified).toLocaleString() : '';
+  const reader = new FileReader();
+  reader.onload = () => loadText(String(reader.result), file.name, when);
+  reader.onerror = () => fail('Could not read that file.');
+  reader.readAsText(file);
+}
+
+$('pick').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', (e) => readFile(e.target.files[0]));
+$('sample').addEventListener('click', () => render(SAMPLE, 'the sample', 'sample data'));
+
+const drop = $('drop');
+['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => {
+  e.preventDefault(); drop.classList.add('hot');
+}));
+['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => {
+  e.preventDefault(); drop.classList.remove('hot');
+}));
+drop.addEventListener('drop', (e) => {
+  const f = e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) readFile(f);
+});
+</script>
+</body>
+</html>
